@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  V2_PRESETS,
+  applyCaptionSet,
+  applyReelStylePreset,
+  createFlowV2FromSearch,
+  generateCaptionSets,
+  isCreateFlowV2Enabled,
+  mapV2Motion,
+  readCreateFlowV2Preference,
+  writeCreateFlowV2Preference
+} from "../src/create-flow-v2-flag.ts";
+
+describe("create flow v2 flag and helpers", () => {
+  it("reads ?flow=v2 and the Settings switch", () => {
+    assert.equal(createFlowV2FromSearch("?flow=v2"), true);
+    assert.equal(createFlowV2FromSearch("?flow=v1"), false);
+    const store = new Map();
+    const storage = {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => { store.set(key, String(value)); },
+      removeItem: (key) => { store.delete(key); }
+    };
+    assert.equal(readCreateFlowV2Preference(storage), false);
+    writeCreateFlowV2Preference(true, storage);
+    assert.equal(readCreateFlowV2Preference(storage), true);
+    assert.equal(isCreateFlowV2Enabled({ search: "", storage }), true);
+    writeCreateFlowV2Preference(false, storage);
+    assert.equal(isCreateFlowV2Enabled({ search: "", storage }), false);
+    assert.equal(isCreateFlowV2Enabled({ search: "?flow=v2", storage }), true);
+  });
+
+  it("preset chips set scene count and duration", () => {
+    const warm = V2_PRESETS.find((item) => item.id === "warm15");
+    const quick = V2_PRESETS.find((item) => item.id === "quick9");
+    assert.ok(warm);
+    assert.ok(quick);
+    assert.equal(warm.sceneCount, 5);
+    assert.equal(warm.durationSec, 15);
+    assert.equal(quick.sceneCount, 3);
+    assert.equal(quick.durationSec, 9);
+  });
+
+  it("maps Motion Auto / Gentle / Bold to existing motion values", () => {
+    assert.deepEqual(mapV2Motion("auto"), { motion: "zoom", motion_strength: "gentle" });
+    assert.deepEqual(mapV2Motion("gentle"), { motion: "zoom", motion_strength: "gentle" });
+    assert.deepEqual(mapV2Motion("bold"), { motion: "zoom", motion_strength: "strong" });
+  });
+
+  it("reel style presets set mark once for the reel", () => {
+    assert.deepEqual(applyReelStylePreset("clean"), {
+      brand_mark: true,
+      brand_mark_size: "compact"
+    });
+    assert.equal(applyReelStylePreset("editorial").brand_mark_size, "standard");
+    assert.equal(applyReelStylePreset("bold").brand_mark_size, "standard");
+  });
+
+  it("caption set chips replace generated captions only", () => {
+    const scenes = [
+      { id: "a", caption: "looking closer" },
+      { id: "b", caption: "Owner typed this" },
+      { id: "c", caption: "a quiet pause" }
+    ];
+    const generated = ["looking closer", "a quiet pause", "share tonight"];
+    const next = ["warm hello", "skip me", "soft close"];
+    const applied = applyCaptionSet(scenes, next, generated);
+    assert.equal(applied[0].caption, "warm hello");
+    assert.equal(applied[1].caption, "Owner typed this");
+    assert.equal(applied[2].caption, "soft close");
+  });
+
+  it("generateCaptionSets offers three role caption sets", () => {
+    const sets = generateCaptionSets(5);
+    assert.equal(sets.length, 3);
+    assert.equal(sets[0].captions.length, 5);
+    assert.doesNotMatch(sets[0].captions.join(" "), /:/);
+  });
+});

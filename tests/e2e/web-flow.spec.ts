@@ -354,9 +354,23 @@ function textLineBands(bands: Array<[number, number]>): Array<[number, number]> 
 }
 
 async function signIn(page: import("@playwright/test").Page) {
+  await page.addInitScript(() => {
+    try { localStorage.removeItem("fengine-create-flow-v2"); } catch { /* ignore */ }
+  });
   await page.goto("/studio");
   await page.getByRole("button", { name: "Email me a magic link" }).click();
   await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
+}
+
+/** Presigned media URLs must decode as a real image so onError does not clear the tile. */
+async function mockE2eStorageWithStill(page: Page): Promise<void> {
+  const body = await readFile("apps/worker/test/fixtures/still.jpg");
+  const fulfillStill = async (route: Parameters<Parameters<Page["route"]>[1]>[0]) => {
+    await route.fulfill({ status: 200, contentType: "image/jpeg", body });
+  };
+  await page.route("https://e2e-storage.invalid/**", fulfillStill);
+  await page.route("https://e2e-images.invalid/**", fulfillStill);
+  await page.route("http://127.0.0.1:43141/downloads/**", fulfillStill);
 }
 
 
@@ -2011,8 +2025,7 @@ test("Civitai videos only join auto-fill after the owner saves the opt-in", asyn
 });
 
 test("one own photo and a short topic fill every scene with media and captions", async ({ page }) => {
-  await page.route("https://e2e-storage.invalid/**", (route) =>
-    route.fulfill({ status: 200, body: "" }));
+  await mockE2eStorageWithStill(page);
   await signIn(page);
   await page.getByRole("button", { name: "Create new video" }).click();
   await page.getByLabel("Message F-Motion").fill("dating firs time");
@@ -2647,4 +2660,62 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   expect(titlePhone.textLeft).toBeGreaterThanOrEqual(playRes(titlePhone, 44) - 0.5);
   await page.locator(".preview").first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("title-390.png") });
+});
+
+test("create flow v2: one photo, one line, preview and one-tap actions", async ({ page }) => {
+  await mockE2eStorageWithStill(page);
+  await page.addInitScript(() => {
+    try { localStorage.setItem("fengine-create-flow-v2", "1"); } catch { /* ignore */ }
+  });
+  await page.goto("/app/?flow=v2");
+  await page.getByRole("button", { name: "Email me a magic link" }).click();
+  await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
+  await page.getByRole("button", { name: "Create new video" }).click();
+  await expect(page.locator('[data-create-flow="v2"]')).toBeVisible();
+  await expect(page.getByText("Frame")).toHaveCount(0);
+  await expect(page.getByText(/Mix in Pexels/i)).toHaveCount(0);
+  await page.locator("section.create-flow-v2 input[type=file]").setInputFiles("apps/worker/test/fixtures/still.jpg");
+  await page.getByLabel("One line for this reel").fill("dating firs time");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("heading", { name: "Storyboard" })).toBeVisible({ timeout: 60_000 });
+  await expect.poll(async () => (await projectScenes(page)).length, { timeout: 60_000 }).toBe(5);
+  await expect(page.getByRole("button", { name: /Play preview|Pause preview/ })).toBeVisible();
+  if (await page.getByRole("button", { name: "Pause preview" }).count()) {
+    await page.getByRole("button", { name: "Pause preview" }).click({ force: true });
+  }
+  // Select an empty scene before one-tap actions.
+  await page.getByRole("button", { name: "Edit scene 2" }).click({ force: true });
+  const emptyActions = page.getByRole("group", { name: "Fill this scene" });
+  await expect(emptyActions).toBeVisible({ timeout: 30_000 });
+  await expect(emptyActions.getByRole("button", { name: "Add my photo" })).toBeVisible();
+  await expect(emptyActions.getByRole("button", { name: "Leave it empty" })).toBeVisible();
+  if (await emptyActions.getByRole("button", { name: "Search Pexels" }).count()) {
+    await emptyActions.getByRole("button", { name: "Search Pexels" }).click({ force: true });
+    const pick = page.locator(".candidates button").filter({ hasText: /Select|Use/i }).first();
+    if (await pick.count()) {
+      await pick.click({ force: true });
+    } else {
+      await emptyActions.getByRole("button", { name: "Leave it empty" }).click({ force: true });
+    }
+  } else {
+    await expect(page.getByText(/Add your Pexels key in Settings/i).first()).toBeVisible();
+  }
+  const captionSets = page.getByRole("group", { name: "Caption sets" });
+  if (await captionSets.count()) {
+    await captionSets.getByRole("button").first().click({ force: true });
+    await expect.poll(async () => {
+      const scenes = await projectScenes(page);
+      return new Set(scenes.map((scene) => scene.caption.trim().toLocaleLowerCase()).filter(Boolean)).size;
+    }, { timeout: 30_000 }).toBeGreaterThan(1);
+  }
+  const exportBtn = page.locator(".v2-export button", { hasText: "Export" });
+  await expect(exportBtn).toBeVisible();
+  for (const scene of await projectScenes(page)) {
+    if (scene.media_id) continue;
+    await page.getByRole("button", { name: `Edit scene ${scene.order + 1}` }).click({ force: true });
+    const leave = page.getByRole("group", { name: "Fill this scene" }).getByRole("button", { name: "Leave it empty" });
+    if (await leave.count()) await leave.click({ force: true });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: /Edit scene/i }).first()).toBeVisible();
 });

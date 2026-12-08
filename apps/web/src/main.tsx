@@ -118,11 +118,52 @@ import {
   type VisualSourceId
 } from "./media-sources";
 import {
+  ATTACH_NOT_PICTURE,
+  ATTACH_NOT_PICTURE_SHORT,
+  isPictureMediaType,
+  isReadyPictureMedia,
+  pictureMediaForFill,
+  reservedAudioMediaIds,
+  scenePictureReady
+} from "./picture-media";
+import { DEFAULT_CONNECTORS } from "./connectors/defaults";
+import {
+  createConnectorRegistry,
+  pictureConnectors,
+  type ConnectorRuntimeState,
+  type ScenePictureAction
+} from "./connectors/registry";
+import {
+  V2_PRESETS,
+  applyCaptionSet,
+  applyReelStylePreset,
+  generateCaptionSets,
+  isCreateFlowV2Enabled,
+  mapV2Motion,
+  purposeWithPreset,
+  v2MotionFromBrief,
+  writeCreateFlowV2Preference,
+  type ReelStylePreset,
+  type V2MotionChoice,
+  type V2PresetId
+} from "./create-flow-v2-flag";
+import {
+  CreateFlowV2Brief,
+  CreateFlowV2CaptionSets,
+  CreateFlowV2Export,
+  CreateFlowV2ReelStyle,
+  CreateFlowV2SceneActions,
+  CreateFlowV2SceneDrawer,
+  v2SceneActionsFromRegistry
+} from "./create-flow-v2-ui";
+import {
   VOICE_RECORD_UNSUPPORTED_MESSAGE,
   voiceRecordErrorMessage,
   voiceRecordSupported
 } from "./voice-record";
 import "./style.css";
+
+const connectorRegistry = createConnectorRegistry(DEFAULT_CONNECTORS);
 
 type Step = "sign-in" | "drafts" | "brief" | "media" | "editor" | "render" | "settings";
 /** One page of draft cards; the rest stay behind the Show all drafts control. */
@@ -211,13 +252,17 @@ type EmptySceneReason =
   | "connect_pexels"
   | "civitai_nothing"
   | "search_failed"
-  | "mix_generation";
+  | "mix_generation"
+  | "not_a_picture"
+  | "owner_left_empty";
 const EMPTY_SCENE_REASON_TEXT: Record<EmptySceneReason, string> = {
   no_pexels_match: "No Pexels match for this scene",
   connect_pexels: "Connect Pexels in Settings to fill this scene",
   civitai_nothing: "Civitai found nothing safe for this scene",
   search_failed: "Search failed, try again",
-  mix_generation: "Kept for AI diagram or footage generation"
+  mix_generation: "Kept for AI diagram or footage generation",
+  not_a_picture: "This scene needs a picture, not audio",
+  owner_left_empty: "Left empty on purpose"
 };
 type CivitaiLevel = typeof civitaiLevelOrder[number];
 interface MixkitMatch {
@@ -437,6 +482,27 @@ export function App() {
   const [sceneMedia, setSceneMedia] = useState<Record<string, SceneMediaView>>({});
   const [sceneProgress, setSceneProgress] = useState<Record<string, "finding" | "inspecting" | "ready" | "needs_media">>({});
   const [sceneEmptyReasons, setSceneEmptyReasons] = useState<Record<string, EmptySceneReason>>({});
+  const [brokenPictureScenes, setBrokenPictureScenes] = useState<Record<string, true>>({});
+  const [accountDisabled, setAccountDisabled] = useState(false);
+  const [createFlowV2, setCreateFlowV2] = useState(() => isCreateFlowV2Enabled({
+    search: typeof location !== "undefined" ? location.search : "",
+    storage: typeof localStorage !== "undefined" ? localStorage : null
+  }));
+  const [v2PresetId, setV2PresetId] = useState<V2PresetId>("warm15");
+  const [v2CaptionSets, setV2CaptionSets] = useState<Array<{ id: string; label: string; captions: string[] }>>([]);
+  const [v2CaptionSetId, setV2CaptionSetId] = useState<string>();
+  const [v2GeneratedCaptions, setV2GeneratedCaptions] = useState<string[]>([]);
+  const [v2ReelStyle, setV2ReelStyle] = useState<ReelStylePreset>("clean");
+  const [v2ClosingQuestion, setV2ClosingQuestion] = useState("");
+  const [v2VoiceOn, setV2VoiceOn] = useState(true);
+  const [v2MusicOn, setV2MusicOn] = useState(true);
+  const [connectorPrefs, setConnectorPrefs] = useState<Record<string, Partial<ConnectorRuntimeState>>>({
+    own: { enabled: true, autoFill: true, connected: true },
+    pexels: { enabled: true, autoFill: true },
+    civitai: { enabled: true, autoFill: false },
+    fal: { enabled: false, autoFill: false }
+  });
+  const createUploadV2 = useRef<HTMLInputElement>(null);
   const mediaTransition = useRef(0);
   const searchTransition = useRef(0);
   const searchAbort = useRef<AbortController | null>(null);
@@ -544,8 +610,12 @@ export function App() {
    * chat answers and the storyboard fill all read this, so no copy can claim a
    * source the studio cannot reach right now.
    */
+  const ownPictureCount = countStillFiles(pendingFiles)
+    + Object.values(sceneMedia).filter((media) =>
+      isReadyPictureMedia(media) && !media.attribution?.source
+    ).length;
   const mediaSources = {
-    ownCount: pendingFiles.length + (project?.scenes.filter((scene) => scene.media_id).length ?? 0),
+    ownCount: ownPictureCount,
     pexelsConnected: Boolean(pexelsCredential?.connected),
     pexelsUnavailable,
     civitaiConnected: Boolean(civitaiCredential?.connected),
@@ -824,6 +894,18 @@ export function App() {
   }, [token]);
 
   useEffect(() => {
+    const syncFlowFlag = () => {
+      setCreateFlowV2(isCreateFlowV2Enabled({
+        search: location.search,
+        storage: localStorage
+      }));
+    };
+    syncFlowFlag();
+    window.addEventListener("popstate", syncFlowFlag);
+    return () => window.removeEventListener("popstate", syncFlowFlag);
+  }, []);
+
+  useEffect(() => {
     if (!civitaiCredential || civitaiCredential.connected) return;
     if (civitaiSettings && civitaiLevelOrder.indexOf(civitaiSettings.max_nsfw_level) > 1) {
       setCivitaiNsfwLevel("Soft");
@@ -869,13 +951,20 @@ export function App() {
     setDraftsLoading(true);
     void api.listProjects()
       .then(({ projects }) => {
-        if (!cancelled) setDrafts(projects);
+        if (!cancelled) {
+          setAccountDisabled(false);
+          setDrafts(projects);
+        }
       })
       .catch((error) => {
         if (!cancelled) {
-          setStatus(error instanceof ApiResponseError && error.status === 403
-            ? "This account is not invited to the hosted studio."
-            : "Drafts could not be loaded.");
+          if (error instanceof ApiResponseError && error.status === 403) {
+            setAccountDisabled(true);
+            setStatus("This account is not enabled for this studio");
+            return;
+          }
+          setAccountDisabled(false);
+          setStatus("Drafts could not be loaded.");
         }
       })
       .finally(() => {
@@ -1190,6 +1279,23 @@ export function App() {
     void describeMyPhotos(true);
   }
 
+  /** One-line create path for the v2 flow: no follow-up questions. */
+  function sendCreateFlowV2() {
+    const trimmed = composer.trim();
+    if (!trimmed && !pendingFiles.length) return;
+    const preset = V2_PRESETS.find((item) => item.id === v2PresetId) ?? V2_PRESETS[0]!;
+    const purpose = purposeWithPreset(trimmed || `I added ${pendingFiles.length} photo${pendingFiles.length === 1 ? "" : "s"}.`, preset);
+    keepIntake();
+    setComposer("");
+    briefDraftRef.current = purpose;
+    setDraft(purpose);
+    setBriefChat([{ role: "user", text: trimmed || purpose }, { role: "assistant", text: briefReadyMessage(purpose, briefSources, pendingFiles.length) }]);
+    setV2CaptionSets([]);
+    setV2CaptionSetId(undefined);
+    setV2GeneratedCaptions([]);
+    void continueToStoryboard();
+  }
+
   function sendBrief(text: string) {
     const trimmed = text.trim();
     if (!trimmed && !pendingFiles.length) return;
@@ -1361,15 +1467,26 @@ export function App() {
     const files = pendingFiles;
     setPendingFiles([]);
     let unplaced = 0;
-    for (const [index, file] of files.entries()) {
-      const scene = current.scenes[index];
+    const dropped: string[] = [];
+    let sceneIndex = 0;
+    for (const file of files) {
+      if (!isPictureMediaType(file.type)) {
+        dropped.push(file.name || "audio file");
+        continue;
+      }
+      const scene = current.scenes[sceneIndex];
+      sceneIndex += 1;
       if (!scene) {
         unplaced += 1;
         continue;
       }
       await admitFile(file, scene.id, current);
     }
-    if (unplaced > 0) {
+    if (dropped.length && unplaced > 0) {
+      setStatus(`${dropped[0]} was not a picture. ${unplaced} file${unplaced === 1 ? "" : "s"} also stayed out: a storyboard holds ${current.scenes.length} scenes.`);
+    } else if (dropped.length) {
+      setStatus(`${dropped[0]} was not added as a picture${dropped.length > 1 ? ` (and ${dropped.length - 1} more)` : ""}.`);
+    } else if (unplaced > 0) {
       setStatus(`${unplaced} of ${files.length} files stayed out: a storyboard holds ${current.scenes.length} scenes. Delete a scene and add them again.`);
     }
   }
@@ -1386,6 +1503,12 @@ export function App() {
       await admitPendingFiles(current);
       current = (await api.getProject(current.id)).project;
       applyProject(current);
+    }
+    // V2: own files only, empty scenes get one-tap actions (no auto stock fill).
+    if (createFlowV2) {
+      setStatus("Preview ready. Fill empty scenes with a one-tap action, or leave them empty.");
+      afterCreateFlowV2Storyboard(projectRef.current ?? current);
+      return;
     }
     // Own, Civitai, FAL and mix answers keep their guidance line, then the same
     // fill path runs: own library, free Pexels stock, then opted-in Civitai videos.
@@ -1506,6 +1629,12 @@ export function App() {
       current = (await api.getProject(current.id)).project;
       applyProject(current);
     }
+    // V2 leaves empty scenes for one-tap actions; own files already attached above.
+    if (createFlowV2) {
+      setStatus("Preview ready. Fill empty scenes with a one-tap action, or leave them empty.");
+      afterCreateFlowV2Storyboard(projectRef.current ?? current);
+      return;
+    }
     // Own, Civitai, FAL and mix keep their status line, then free stock can fill
     // whatever the uploads left empty. Civitai images stay references only.
     if (plan.media === "own" || choice === "own" || choice === "civitai" || choice === "fal" || choice === "mix") {
@@ -1524,6 +1653,88 @@ export function App() {
       setStatus(type === "pexels_not_connected"
         ? "Storyboard ready. Connect your Pexels API key in Settings, or upload your own media."
         : "Storyboard ready. Licensed media could not be matched yet. Upload your own or try Settings.");
+    }
+  }
+
+  /** Preview-first: offer caption sets when needed, then play the live cut. */
+  function afterCreateFlowV2Storyboard(snapshot: ProjectSnapshot) {
+    const captions = snapshot.scenes.map((scene) => scene.caption);
+    setV2GeneratedCaptions(captions);
+    const unique = new Set(captions.map((text) => text.trim().toLocaleLowerCase()).filter(Boolean));
+    if (unique.size < snapshot.scenes.length) {
+      setV2CaptionSets(generateCaptionSets(snapshot.scenes.length));
+    } else {
+      setV2CaptionSets(generateCaptionSets(snapshot.scenes.length));
+    }
+    window.setTimeout(() => {
+      void playLivePreview();
+    }, 0);
+  }
+
+  async function applyV2CaptionSet(setId: string) {
+    if (!project) return;
+    const set = v2CaptionSets.find((item) => item.id === setId);
+    if (!set) return;
+    const next = applyCaptionSet(project.scenes, set.captions, v2GeneratedCaptions);
+    setV2CaptionSetId(setId);
+    for (const scene of next) {
+      const current = project.scenes.find((item) => item.id === scene.id);
+      if (!current || current.caption === scene.caption) continue;
+      await saveScenePatch(scene.id, { caption: scene.caption });
+    }
+  }
+
+  function connectorViews() {
+    return pictureConnectors(connectorRegistry.list(), {
+      ...connectorPrefs,
+      own: { ...connectorPrefs.own, connected: true },
+      pexels: {
+        ...connectorPrefs.pexels,
+        connected: Boolean(pexelsCredential?.connected) && !pexelsUnavailable
+      },
+      civitai: {
+        ...connectorPrefs.civitai,
+        connected: !civitaiUnavailable
+      },
+      fal: {
+        ...connectorPrefs.fal,
+        connected: Boolean(falCredential?.connected) && !falUnavailable,
+        autoFill: connectorPrefs.fal?.autoFill === true
+      }
+    });
+  }
+
+  async function handleV2SceneAction(sceneId: string, action: ScenePictureAction) {
+    if (!project) return;
+    if (action.kind === "leave_empty") {
+      setSceneEmptyReasons((current) => ({ ...current, [sceneId]: "owner_left_empty" }));
+      setStatus("Left empty for this scene.");
+      return;
+    }
+    const connector = action.connector;
+    if (connector.id === "own") {
+      upload.current?.click();
+      return;
+    }
+    if (connector.id === "pexels") {
+      if (!pexelsCredential?.connected) {
+        setStatus(connector.unlockHint);
+        return;
+      }
+      await searchStock(sceneId);
+      return;
+    }
+    if (connector.id === "civitai") {
+      if (civitaiUnavailable) {
+        setStatus(connector.unlockHint);
+        return;
+      }
+      await searchCivitai(sceneId, "image");
+      return;
+    }
+    if (connector.id === "fal") {
+      const scene = project.scenes.find((item) => item.id === sceneId);
+      if (scene) openFalGenerate(scene);
     }
   }
 
@@ -2150,7 +2361,10 @@ export function App() {
     }
   }
 
-  /** Inspection is bound to the intended scene ID so async completion cannot drift. */
+  /**
+   * Inspection is bound to the intended scene ID so async completion cannot drift.
+   * Picture slots only accept image/* and video/*; voice and music use admitAudioFile.
+   */
   async function attachMediaWhenReady(
     assetId: string,
     projectId: string,
@@ -2163,6 +2377,13 @@ export function App() {
     while (Date.now() < deadline) {
       const media = await api.request<SceneMediaView>(`/api/projects/${projectId}/media/${assetId}`);
       if (media.state === "ready") {
+        if (!isPictureMediaType(media.detected?.type)) {
+          setSceneMedia((current) => ({ ...current, [media.id]: media }));
+          setSceneProgress((current) => ({ ...current, [intendedSceneId]: "needs_media" }));
+          noteEmptySceneReason(intendedSceneId, "not_a_picture");
+          if (!options.quiet) setStatus(ATTACH_NOT_PICTURE);
+          return false;
+        }
         const { project: latest } = await api.getProject(projectId);
         const scene = latest.scenes.find(({ id }) => id === intendedSceneId);
         if (!scene) return false;
@@ -2260,14 +2481,40 @@ export function App() {
         : `${readyCount} of ${refreshed.scenes.length} scenes have media.`);
   }
 
-  /** Ready media already in this project, oldest first, for an empty-scene fill. */
+  /** Ready pictures already in this project, oldest first; never voice or music. */
   async function ownMediaForFill(projectId: string): Promise<FillSceneMedia[]> {
+    const found = await api.getProject(projectId);
     const body = await api.request<{ media: SceneMediaView[] }>(`/api/projects/${projectId}/media`);
-    return body.media.flatMap((media) => {
-      if (media.state !== "ready") return [];
-      const title = media.attribution?.title?.trim() || media.attribution?.creator?.trim();
-      return [{ media_id: media.id, ...(title ? { title } : {}) }];
-    });
+    return pictureMediaForFill(body.media, found.project.brief);
+  }
+
+  /** Drop audio (or other non-picture) media out of scene picture slots. */
+  async function clearNonPictureSceneSlots(snapshot: ProjectSnapshot): Promise<ProjectSnapshot> {
+    let current = snapshot;
+    const body = await api.request<{ media: SceneMediaView[] }>(`/api/projects/${current.id}/media`);
+    const byId = Object.fromEntries(body.media.map((media) => [media.id, media]));
+    setSceneMedia((existing) => ({ ...existing, ...byId }));
+    const reserved = reservedAudioMediaIds(current.brief);
+    for (const scene of current.scenes) {
+      if (!scene.media_id) continue;
+      const media = byId[scene.media_id];
+      const reservedAudio = reserved.has(scene.media_id);
+      const readyNonPicture = Boolean(
+        media
+        && media.state === "ready"
+        && media.detected?.type
+        && !isPictureMediaType(media.detected.type)
+      );
+      if (!reservedAudio && !readyNonPicture) continue;
+      const { media_id: _drop, ...withoutMedia } = scene;
+      current = await api.command(current.id, current.revision, "update_scene", {
+        scene: { ...withoutMedia }
+      });
+      applyProject(current);
+      setSceneProgress((progress) => ({ ...progress, [scene.id]: "needs_media" }));
+      noteEmptySceneReason(scene.id, "not_a_picture");
+    }
+    return current;
   }
 
   /**
@@ -2279,7 +2526,7 @@ export function App() {
     snapshot: ProjectSnapshot,
     options: { stock?: boolean; quiet?: boolean } = {}
   ): Promise<ProjectSnapshot> {
-    let current = (await api.getProject(snapshot.id)).project;
+    let current = await clearNonPictureSceneSlots((await api.getProject(snapshot.id)).project);
     const emptyBefore = current.scenes.filter((scene) => !scene.media_id).length;
     if (!emptyBefore) {
       if (!options.quiet) setStatus("Every scene already has media.");
@@ -3639,7 +3886,9 @@ export function App() {
     ?? project?.scenes[0]; // read-only fallback for an old/recovered selection
   const activeSceneNumber = activeScene ? activeScene.order + 1 : 0;
   const activeMediaId = activeScene?.media_id;
-  const activeMedia = activeMediaId ? sceneMedia[activeMediaId] : undefined;
+  const activeMediaRaw = activeMediaId ? sceneMedia[activeMediaId] : undefined;
+  const activeMediaIsPicture = isReadyPictureMedia(activeMediaRaw);
+  const activeMedia = activeMediaIsPicture ? activeMediaRaw : undefined;
   const activePreviewUrl = scenePreviewUrl(activeMedia);
   const activeVideoPreparing = Boolean(activeScene && falVideoJob?.scene_id === activeScene.id && falGenerationActive(falVideoJob.state));
   const activeImagePreparing = Boolean(activeScene && falGenJob?.scene_id === activeScene.id && falGenerationActive(falGenJob.state));
@@ -3679,10 +3928,10 @@ export function App() {
   useEffect(() => {
     setCtaDraft(project?.brief.cta ?? "");
   }, [project?.id, project?.brief.cta]);
-  const allScenesHaveMedia = Boolean(project?.scenes.length && project.scenes.every(({ media_id }) =>
-    media_id && sceneMedia[media_id]?.state === "ready"));
+  const allScenesHaveMedia = Boolean(project?.scenes.length && project.scenes.every((scene) =>
+    scenePictureReady(scene.media_id, sceneMedia)));
   const allScenesHavePreview = Boolean(project?.scenes.length && project.scenes.every((scene) =>
-    scenePreviewUrl(scene.media_id ? sceneMedia[scene.media_id] : undefined)));
+    scenePictureReady(scene.media_id, sceneMedia) && scenePreviewUrl(sceneMedia[scene.media_id!])));
   // One clock for the whole stage: the picture, the crop, the mark and the
   // spoken word all seek from this elapsed time, so a scrub lands on the frame
   // the export renders at the same time.
@@ -3696,7 +3945,8 @@ export function App() {
   const liveOverlay = previewScene?.id === activeScene?.id;
   const shownCaption = (liveOverlay ? overlayCaption : previewScene?.caption ?? "").trim();
   const overlayGhost = !shownCaption && !livePlaying;
-  const previewMedia = previewScene?.media_id ? sceneMedia[previewScene.media_id] : undefined;
+  const previewMediaRaw = previewScene?.media_id ? sceneMedia[previewScene.media_id] : undefined;
+  const previewMedia = isReadyPictureMedia(previewMediaRaw) ? previewMediaRaw : undefined;
   const previewUrl = scenePreviewUrl(previewMedia);
   const measuredPreview = previewSize?.url === previewUrl ? previewSize : undefined;
   const previewFocus = {
@@ -4145,12 +4395,13 @@ export function App() {
   }
 
   function goCreate() {
+    if (accountDisabled) return;
     if (step === "drafts" || step === "settings") startCreate();
   }
 
   // One slim chip row in the header: each source keeps its state word and the
   // turn-photos-into-motion toggle keeps its reason, so every screen leads with its task.
-  const sourcesStrip = inApp ? (
+  const sourcesStrip = inApp && !accountDisabled ? (
     <aside className="media-sources-strip" aria-label="Media sources">
       <div className="media-sources-chips">
         {sourceChips.map((chip) => (
@@ -4190,9 +4441,11 @@ export function App() {
     <button type="button" aria-current={step === "drafts" ? "page" : undefined} title="Drafts" onClick={() => setStep("drafts")}>
       <NavIcon name="drafts" /><span className="rail-item-label">Drafts</span>
     </button>
-    <button type="button" aria-current={createFlow ? "page" : undefined} title="Create" onClick={goCreate}>
-      <NavIcon name="create" /><span className="rail-item-label">Create</span>
-    </button>
+    {!accountDisabled ? (
+      <button type="button" aria-current={createFlow ? "page" : undefined} title="Create" onClick={goCreate}>
+        <NavIcon name="create" /><span className="rail-item-label">Create</span>
+      </button>
+    ) : null}
     <button type="button" aria-current={step === "settings" ? "page" : undefined} title="Settings" onClick={() => setStep("settings")}>
       <NavIcon name="settings" /><span className="rail-item-label">Settings</span>
     </button>
@@ -4305,8 +4558,13 @@ export function App() {
     {authReady && step === "drafts" && <section className="drafts-page">
       <div className="drafts-hero">
         <h1>Drafts</h1>
-        <p>Pick up where you left off or start a new video.</p>
+        <p>{accountDisabled
+          ? "This account is not enabled for this studio"
+          : "Pick up where you left off or start a new video."}</p>
       </div>
+      {accountDisabled ? (
+        <p role="status">This account is not enabled for this studio</p>
+      ) : <>
       <div className="drafts-actions">
         <button onClick={() => startCreate({ fresh: true })}>Create new video</button>
         <button type="button" className="secondary" onClick={() => setTemplatesOpen(true)}>Templates</button>
@@ -4385,9 +4643,32 @@ export function App() {
             <button type="button" className="secondary draft-delete" disabled={busy} onClick={() => removeStoryboardTemplate(item)}>Delete</button>
           </article>)}</div>
       </div>}
+      </>}
       <p role="status">{status}</p>
     </section>}
-    {authReady && step === "brief" && <section className="create-brief">
+    {authReady && step === "brief" && createFlowV2 && (
+      <CreateFlowV2Brief
+        busy={busy || mediaLooking}
+        pendingFiles={pendingFiles}
+        pendingFilesLabel={pendingFilesLabel(pendingFiles)}
+        pendingPreviewUrl={pendingPreviewUrl}
+        composer={composer}
+        setComposer={(value) => {
+          keepIntake();
+          setComposer(value);
+        }}
+        presetId={v2PresetId}
+        onPreset={setV2PresetId}
+        sources={connectorViews()}
+        onAddSource={() => setStep("settings")}
+        onDropFiles={addPendingFiles}
+        onRemoveFile={(index) => setPendingFiles((current) => current.filter((_, item) => item !== index))}
+        onSend={sendCreateFlowV2}
+        fileInputRef={createUploadV2}
+      />
+    )}
+    {authReady && step === "brief" && createFlowV2 && <p role="status" aria-live="polite">{status}</p>}
+    {authReady && step === "brief" && !createFlowV2 && <section className="create-brief">
       <h1 className="brief-title">Create</h1>
       <fieldset className="frame-choice">
         <legend>Frame</legend>
@@ -4648,7 +4929,17 @@ export function App() {
       <div className="studio-board">
       <nav className="scene-strip" aria-label="Storyboard scenes">{project.scenes.map((scene) => {
         const media = scene.media_id ? sceneMedia[scene.media_id] : undefined;
-        const previewUrl = scenePreviewUrl(media);
+        const pictureReady = scenePictureReady(scene.media_id, sceneMedia);
+        const notPicture = Boolean(
+          media
+          && media.state === "ready"
+          && media.detected?.type
+          && !isPictureMediaType(media.detected.type)
+        );
+        const previewUrl = pictureReady ? scenePreviewUrl(media) : undefined;
+        const emptyReason = notPicture
+          ? (sceneEmptyReasons[scene.id] ?? "not_a_picture")
+          : sceneEmptyReasons[scene.id];
         const videoPreparing = falVideoJob?.scene_id === scene.id && falGenerationActive(falVideoJob.state);
         const imagePreparing = falGenJob?.scene_id === scene.id && falGenerationActive(falGenJob.state);
         const preparing = videoPreparing || imagePreparing;
@@ -4671,18 +4962,23 @@ export function App() {
             seekLivePreview(scene.id, 0);
           }}
         >
-          {previewUrl
+          {previewUrl && !brokenPictureScenes[scene.id]
             ? (media?.detected?.type === "video/mp4"
               ? <video src={previewUrl} muted playsInline preload="metadata" style={{ objectPosition: `${clampFocus(scene.focal_x) * 100}% ${clampFocus(scene.focal_y) * 100}%` }} />
-              : <img src={previewUrl} alt="" style={{ objectPosition: `${clampFocus(scene.focal_x) * 100}% ${clampFocus(scene.focal_y) * 100}%` }} />)
+              : <img
+                  src={previewUrl}
+                  alt=""
+                  style={{ objectPosition: `${clampFocus(scene.focal_x) * 100}% ${clampFocus(scene.focal_y) * 100}%` }}
+                  onError={() => setBrokenPictureScenes((current) => ({ ...current, [scene.id]: true }))}
+                />)
             : (
               <span className="scene-empty">
                 {sceneProgress[scene.id] === "finding" ? "Finding…"
                   : sceneProgress[scene.id] === "inspecting" ? "Checking…"
-                    : sceneEmptyReasons[scene.id]
-                      ? EMPTY_SCENE_REASON_TEXT[sceneEmptyReasons[scene.id]!]
+                    : brokenPictureScenes[scene.id] || emptyReason
+                      ? EMPTY_SCENE_REASON_TEXT[emptyReason ?? "not_a_picture"]
                       : sceneProgress[scene.id] === "needs_media" ? "Add media"
-                        : media ? "Checking media" : "No media"}
+                        : media && media.state !== "ready" ? "Checking media" : "No media"}
               </span>
             )}
           <strong>Scene {scene.order + 1} · {(scene.duration_ms / 1000).toFixed(1)}s{scene.picture === "stock" ? " · Pexels" : scene.picture === "footage" ? " · AI video" : scene.picture === "document" ? " · Diagram" : ""}</strong>
@@ -4702,12 +4998,19 @@ export function App() {
             <button className="secondary" disabled={activeScene.order === 0} aria-label={`Move scene ${activeSceneNumber} earlier`} onClick={() => void moveScene(activeScene.id, activeScene.order - 1)}>Up</button>
             <button className="secondary" disabled={activeScene.order === project.scenes.length - 1} aria-label={`Move scene ${activeSceneNumber} later`} onClick={() => void moveScene(activeScene.id, activeScene.order + 1)}>Down</button>
             <button className="secondary" disabled={busy || project.scenes.length >= MAX_STORYBOARD_SCENES} onClick={() => void addScene()}>Add scene</button>
-            {project.scenes.some((scene) => !scene.media_id) && (
+            {!createFlowV2 && project.scenes.some((scene) => !scenePictureReady(scene.media_id, sceneMedia)) && (
               <button className="secondary" disabled={busy} onClick={() => void fillEmptyScenesFromToolbar()}>Fill empty scenes</button>
             )}
             <button className="secondary" disabled={project.scenes.length <= 1} aria-label={`Remove scene ${activeSceneNumber}`} onClick={() => void removeScene(activeScene.id)}>Remove</button>
           </div>
       </nav>
+      {createFlowV2 && v2CaptionSets.length > 0 && (
+        <CreateFlowV2CaptionSets
+          sets={v2CaptionSets}
+          activeId={v2CaptionSetId}
+          onPick={(id) => void applyV2CaptionSet(id)}
+        />
+      )}
 
       <div className="editor-grid" key={`${activeScene.id}:${project.revision}`}>
         <div className={`preview-panel${previewIsDesktop ? " is-desktop" : ""}`}>
@@ -5091,6 +5394,72 @@ export function App() {
 
         <div className="scene-controls">
           <h2>Scene {activeSceneNumber}</h2>
+          {createFlowV2 && !scenePictureReady(activeScene.media_id, sceneMedia) && !sceneEmptyReasons[activeScene.id] && (
+            <CreateFlowV2SceneActions
+              actions={v2SceneActionsFromRegistry(connectorViews())}
+              busy={busy}
+              onAction={(action) => void handleV2SceneAction(activeScene.id, action)}
+            />
+          )}
+          {createFlowV2 && (
+            <CreateFlowV2SceneDrawer
+              caption={activeScene.caption}
+              motion={v2MotionFromBrief(project.brief)}
+              durationSec={activeScene.duration_ms / 1000}
+              busy={busy}
+              onCaption={(value) => void saveScenePatch(activeScene.id, { caption: value })}
+              onMotion={(choice: V2MotionChoice) => {
+                const mapped = mapV2Motion(choice);
+                void saveScenePatch(activeScene.id, { motion: mapped.motion });
+                void saveReel({ motion_strength: mapped.motion_strength });
+              }}
+              onDuration={(sec) => {
+                if (!Number.isFinite(sec)) return;
+                void saveScenePatch(activeScene.id, { duration_ms: Math.round(sec * 1000) });
+              }}
+              onReadAloud={() => {
+                setVoiceOpen(true);
+              }}
+            />
+          )}
+          {createFlowV2 && (
+            <CreateFlowV2ReelStyle
+              stylePreset={v2ReelStyle}
+              onStylePreset={(preset) => {
+                setV2ReelStyle(preset);
+                void saveReel(applyReelStylePreset(preset));
+              }}
+              closingQuestion={v2ClosingQuestion}
+              onClosingQuestion={(value) => {
+                setV2ClosingQuestion(value);
+                void saveReel({ cta: value.trim() || null });
+              }}
+              voiceOn={v2VoiceOn}
+              onVoiceOn={setV2VoiceOn}
+              musicOn={v2MusicOn}
+              onMusicOn={(on) => {
+                setV2MusicOn(on);
+                if (!on && soundtrack) void saveSoundtrack(null);
+              }}
+              advanced={null}
+            />
+          )}
+          {createFlowV2 && (
+            <CreateFlowV2Export
+              aspect={previewIsDesktop ? "desktop" : "reel"}
+              onAspect={(value) => {
+                setPreviewFrame(value);
+                setOutputFrame(value === "desktop" ? "desktop" : "reel");
+              }}
+              durationLabel={formatPlayTime(playhead.totalMs)}
+              voiceOn={v2VoiceOn}
+              onVoiceOn={setV2VoiceOn}
+              enabled={project.scenes.every((scene) =>
+                scenePictureReady(scene.media_id, sceneMedia) || Boolean(sceneEmptyReasons[scene.id]))}
+              busy={busy}
+              onExport={() => void requestRender("final")}
+            />
+          )}
           <div
             role="tablist"
             aria-label={`Scene ${activeSceneNumber} settings`}
@@ -5214,8 +5583,12 @@ export function App() {
             {activeScene.picture === "stock" ? <p>This shot is stock footage.</p> : null}
             {activeScene.picture === "footage" ? <p>This shot is AI footage. Generate a still, then animate it.</p> : null}
             {activeScene.picture === "document" ? <p>This shot is a diagram: a simple drawn scheme or plan. Generate an AI image.</p> : null}
-            {!activeMedia && sceneEmptyReasons[activeScene.id] ? (
-              <p className="crop-hint" role="status">{EMPTY_SCENE_REASON_TEXT[sceneEmptyReasons[activeScene.id]!]}</p>
+            {(!activeMediaIsPicture && activeMediaRaw?.state === "ready") || sceneEmptyReasons[activeScene.id] ? (
+              <p className="crop-hint" role="status">{EMPTY_SCENE_REASON_TEXT[
+                (!activeMediaIsPicture && activeMediaRaw?.state === "ready")
+                  ? (sceneEmptyReasons[activeScene.id] ?? "not_a_picture")
+                  : sceneEmptyReasons[activeScene.id]!
+              ]}</p>
             ) : null}
             <button className={!pexelsCredential?.connected ? "locked-feature" : undefined}
               disabled={busy || (Boolean(pexelsCredential?.connected) && !activeScene.visual_prompt)}
@@ -5541,6 +5914,62 @@ export function App() {
     {authReady && step === "settings" && <section>
       <h1>Choose your video sources</h1>
       <p>Connect only the services you want to use. Each provider stays under your account and uses your own API key.</p>
+      <article className="settings-card" aria-labelledby="create-flow-preview-title">
+        <h2 id="create-flow-preview-title">Create flow</h2>
+        <label className="settings-toggle">
+          <input
+            type="checkbox"
+            checked={createFlowV2}
+            onChange={(event) => {
+              const on = event.target.checked;
+              writeCreateFlowV2Preference(on);
+              setCreateFlowV2(on || isCreateFlowV2Enabled({ search: location.search, storage: localStorage }));
+            }}
+          />
+          New create flow (preview)
+        </label>
+        <small>Also available with ?flow=v2 on the studio URL. Off keeps today’s Create screen.</small>
+      </article>
+      <article className="settings-card" aria-labelledby="connectors-title">
+        <h2 id="connectors-title">Connectors</h2>
+        <p>Every source is configured here. The Sources row and scene actions read this list.</p>
+        {connectorRegistry.list().map((connector) => {
+          const prefs = connectorPrefs[connector.id] ?? {};
+          const paidDefaultOff = connector.costClass === "paid";
+          const enabled = prefs.enabled !== false && !(paidDefaultOff && prefs.enabled === undefined);
+          const autoFill = paidDefaultOff ? prefs.autoFill === true : prefs.autoFill !== false;
+          return (
+            <div key={connector.id} className="connector-row">
+              <strong>{connector.label}</strong>
+              <span>{connector.detail} · {connector.costClass} · {connector.capabilities.join(", ")}</span>
+              <label className="settings-toggle">
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(event) => setConnectorPrefs((current) => ({
+                    ...current,
+                    [connector.id]: { ...current[connector.id], enabled: event.target.checked }
+                  }))}
+                />
+                Enabled
+              </label>
+              <label className="settings-toggle">
+                <input
+                  type="checkbox"
+                  checked={autoFill}
+                  disabled={!enabled}
+                  onChange={(event) => setConnectorPrefs((current) => ({
+                    ...current,
+                    [connector.id]: { ...current[connector.id], autoFill: event.target.checked }
+                  }))}
+                />
+                Auto-fill
+              </label>
+              <small>{connector.licence}</small>
+            </div>
+          );
+        })}
+      </article>
       <article className="settings-card" aria-labelledby="whats-new-title">
         <h2 id="whats-new-title">What’s new</h2>
         <p>F-Motion {APP_VERSION} · same notes as the GitHub changelog.</p>

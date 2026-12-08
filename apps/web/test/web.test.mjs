@@ -103,6 +103,18 @@ test("required recovery, accessibility, and preview language is present", async 
   assert.match(source, /Desktop 16:9/);
   assert.match(source, /name="output-frame"/);
   assert.match(source, /Mix in Pexels videos, images made with AI, and diagrams/);
+  assert.match(source, /createFlowV2/);
+  assert.match(source, /New create flow \(preview\)/);
+  assert.match(source, /CreateFlowV2Brief/);
+  assert.match(source, /!createFlowV2 && <section className="create-brief">/);
+  assert.match(source, /This account is not enabled for this studio/);
+  assert.match(source, /ATTACH_NOT_PICTURE/);
+  assert.match(source, /pictureMediaForFill/);
+  assert.match(source, /scenePictureReady/);
+  const v2Ui = await readFile(new URL("../src/create-flow-v2-ui.tsx", import.meta.url), "utf8");
+  assert.match(v2Ui, /data-create-flow="v2"/);
+  assert.match(v2Ui, /One line for this reel/);
+  assert.doesNotMatch(v2Ui, /Keyless|Lower third|Mark size|images made with AI/i);
   assert.match(source, /This shot is AI footage/);
   assert.match(source, /This shot is a diagram/);
   assert.match(source, /Download desktop/);
@@ -414,7 +426,13 @@ test("brand type scale is self-hosted Space Grotesk over a 16px body, and rose i
 
 test("fill every empty scene starts with own media and offers Civitai videos only when opted in", async () => {
   const source = await readFile(new URL("../src/main.tsx", import.meta.url), "utf8");
-  assert.match(source, /\{project\.scenes\.some\(\(scene\) => !scene\.media_id\) && \(\s*<button className="secondary" disabled=\{busy\} onClick=\{\(\) => void fillEmptyScenesFromToolbar\(\)\}>Fill empty scenes<\/button>/);
+  assert.match(source, /Fill empty scenes/);
+  assert.match(source, /scenePictureReady\(scene\.media_id, sceneMedia\)/);
+  assert.match(source, /pictureMediaForFill\(/);
+  assert.match(source, /clearNonPictureSceneSlots\(/);
+  assert.match(source, /This account is not enabled for this studio/);
+  assert.match(source, /not_a_picture/);
+  assert.match(source, /ATTACH_NOT_PICTURE/);
   // Source answers keep free stock on: quiet fill only, never stock: false.
   assert.match(source, /fillEmptyScenesNow\(current, \{ quiet: true \}\)/);
   assert.doesNotMatch(source, /fillEmptyScenesNow\([^\)]*stock:\s*false/);
