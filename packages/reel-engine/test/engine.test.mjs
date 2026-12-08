@@ -1003,3 +1003,45 @@ test("fillEmptyScenes writes one short sentence per new picture", () => {
   assert.ok(result.scenes.every(({ caption }) => caption.length <= 120));
 });
 
+test("a short brief fills every scene with distinct story-role captions", () => {
+  let id = 0;
+  const scenes = buildStoryboardDraft(
+    "dating firs time",
+    () => `short-${++id}`,
+    { goal: "story", audience: "general", structure: "story_arc", tone: "cinematic", pace: "balanced", durationSeconds: 30, media: "stock" }
+  );
+  assert.equal(scenes.length, 5);
+  const captions = scenes.map(({ caption }) => caption);
+  assert.ok(captions.every((caption) => caption.trim().length > 0), captions.join(" | "));
+  assert.equal(new Set(captions.map((caption) => caption.toLocaleLowerCase())).size, captions.length);
+  assert.match(captions[0], /dating firs time/i);
+  for (const caption of captions) {
+    assert.ok(caption.length <= 120, caption);
+    assert.match(caption, /[.!?]$/u, caption);
+    assert.equal(caption.includes("\u2014"), false, caption);
+    assert.doesNotMatch(caption, /^(?:make|create|build)\b/iu, caption);
+  }
+});
+
+test("photo placeholder briefs leave captions empty", () => {
+  let id = 0;
+  const scenes = buildStoryboardDraft(
+    "Video from 5 photos",
+    () => `photo-${++id}`,
+    { goal: "story", audience: "general", structure: "story_arc", tone: "cinematic", pace: "balanced", durationSeconds: 15, media: "own" }
+  );
+  assert.ok(scenes.every(({ caption }) => caption === ""));
+});
+
+test("fillEmptyScenes leaves photo-placeholder captions empty", () => {
+  const project = {
+    brief: { purpose: "Video from 3 photos" },
+    scenes: [fillScene("s1", 0), fillScene("s2", 1), fillScene("s3", 2)]
+  };
+  const result = fillEmptyScenes(project, {
+    own: [{ media_id: "m1", title: "harbor" }, { media_id: "m2" }, { media_id: "m3" }]
+  });
+  assert.ok(result.scenes.every(({ caption }) => caption === ""));
+  assert.equal(result.filled.length, 3);
+});
+

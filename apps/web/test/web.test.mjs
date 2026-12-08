@@ -6,7 +6,7 @@ import { createServer } from "vite";
 
 test("required recovery, accessibility, and preview language is present", async () => {
   const source = await readFile(new URL("../src/main.tsx", import.meta.url), "utf8");
-  for (const phrase of ["Drafts", "Add photos or clips", "Try again", "Storyboard", "What’s new", "Full changelog on GitHub", "Live preview", "Play progress", "Restart", "Previous scene", "Next scene", "Find licensed media", "Find another licensed video", "Generate AI image for scene", "Animate this image", "Generate one 6-second video", "Use video for scene", "Keep image", "Generate one image", "Get FAL price", "Use for scene", "Keep current media", "Generate another", "AI-generated with FAL", "Charged directly to your FAL account", "Select for scene", "Move scene", "Add scene", "Remove scene", "Play preview", "Pause preview", "Export video", "Final export", "Download export", "playsInline", "Older preview", "Reload latest", "Save as new project", "media not copied", "Save as template", "Save template", "Update template", "Templates", "media not stored", "Overwrite from this draft", "pending", "was not merged", "Reconnecting", "magic link", "Google", "Pexels", "Cancel render", "Download preview", "Accurate preview failed", "Retry", "Choose video sources", "Choose your video sources", "Real stock video", "AI stills", "More providers", "More ways to create", "Locked", "Why is this locked", "Pexels stock is locked", "Connect your Pexels API key to search real stock video", "FAL generation is locked", "Open provider settings", "Settings", "Sign out", "Waiting for media inspection", "Media is still inspecting", "Connect your own Pexels API key", "F-Motion does not supply or share a Pexels key", "Connect Pexels", "Test Pexels", "Disconnect Pexels", "Connect your own FAL API-scope key", "charged directly to your FAL account", "F-Motion does not supply or share a FAL key", "Connect FAL", "Test connection", "Disconnect", "Sign in to open the imported draft.", "Open the email link to finish sign-in.", "Delete"]) assert.match(source, new RegExp(phrase));
+  for (const phrase of ["Drafts", "Add photos or clips", "Try again", "Storyboard", "What’s new", "Full changelog on GitHub", "Live preview", "Play progress", "Restart", "Previous scene", "Next scene", "Find licensed media", "Find another licensed video", "Find Civitai image", "Find Civitai video", "Generate AI image for scene", "Animate this image", "Generate one 6-second video", "Use video for scene", "Keep image", "Generate one image", "Get FAL price", "Use for scene", "Keep current media", "Generate another", "AI-generated with FAL", "Charged directly to your FAL account", "Select for scene", "Move scene", "Add scene", "Remove scene", "Play preview", "Pause preview", "Export video", "Final export", "Download export", "playsInline", "Older preview", "Reload latest", "Save as new project", "media not copied", "Save as template", "Save template", "Update template", "Templates", "media not stored", "Overwrite from this draft", "pending", "was not merged", "Reconnecting", "magic link", "Google", "Pexels", "Cancel render", "Download preview", "Accurate preview failed", "Retry", "Choose video sources", "Choose your video sources", "Real stock video", "AI stills", "More providers", "More ways to create", "Locked", "Why is this locked", "Pexels stock is locked", "Connect your Pexels API key to search real stock video", "FAL generation is locked", "Open provider settings", "Settings", "Sign out", "Waiting for media inspection", "Media is still inspecting", "Connect your own Pexels API key", "F-Motion does not supply or share a Pexels key", "Connect Pexels", "Test Pexels", "Disconnect Pexels", "Connect your own FAL API-scope key", "charged directly to your FAL account", "F-Motion does not supply or share a FAL key", "Connect FAL", "Test connection", "Disconnect", "Sign in to open the imported draft.", "Open the email link to finish sign-in.", "Delete"]) assert.match(source, new RegExp(phrase));
   assert.match(source, /applyStoryboardTemplate\(/);
   assert.match(source, /openSaveTemplate\(/);
   assert.match(source, /snapshotToTemplate\(/);
@@ -206,7 +206,7 @@ test("draft media hydration replaces project-scoped stock, upload, reopen, and f
     appType: "custom"
   });
   try {
-    const { clampBpm, clampFocus, clampOffsetMs, focusFromPoint, formatPlayTime, isWideMedia, jwtEmail, livePlayhead, loadSceneMediaViews, musicLaneBeats, nextLiveSceneId, panFocus, previewMediaShouldLoop, scenePreviewUrl, seekLivePlayhead, showsPartnerBrands, snapDurationToBeat, snapScenesToBeat, spokenNarrationReady, stockBedUrl, stockBeds, suggestedStockBed, stockBedCredit, voiceoverPlayback } = await vite.ssrLoadModule("/src/api.ts");
+    const { clampBpm, clampFocus, clampOffsetMs, focusFromPoint, formatPlayTime, isWideMedia, jwtEmail, livePlayhead, loadSceneMediaViews, musicLaneBeats, nextLiveSceneId, panFocus, previewClipTimeSec, previewMediaShouldLoop, scenePreviewUrl, seekLivePlayhead, showsPartnerBrands, snapDurationToBeat, snapScenesToBeat, spokenNarrationReady, stockBedUrl, stockBeds, suggestedStockBed, stockBedCredit, voiceoverPlayback } = await vite.ssrLoadModule("/src/api.ts");
     const project = (id, mediaId) => ({
       id,
       revision: 1,
@@ -242,6 +242,11 @@ test("draft media hydration replaces project-scoped stock, upload, reopen, and f
     assert.equal(previewMediaShouldLoop(true, false), false);
     assert.equal(previewMediaShouldLoop(false, true), false);
     assert.equal(previewMediaShouldLoop(false, false), true);
+    // Worker stream_loop: play from 0, wrap when the clip is shorter than the scene.
+    assert.equal(previewClipTimeSec(0, 2), 0);
+    assert.equal(previewClipTimeSec(1500, 2), 1.5);
+    assert.equal(previewClipTimeSec(2500, 2), 0.5);
+    assert.equal(previewClipTimeSec(4000, undefined), 4);
     assert.equal(snapDurationToBeat(3750, 120), 4000);
     const bpm = 174;
     const beat = 60_000 / bpm;
@@ -410,7 +415,9 @@ test("brand type scale is self-hosted Space Grotesk over a 16px body, and rose i
 test("fill every empty scene starts with own media and offers Civitai videos only when opted in", async () => {
   const source = await readFile(new URL("../src/main.tsx", import.meta.url), "utf8");
   assert.match(source, /\{project\.scenes\.some\(\(scene\) => !scene\.media_id\) && \(\s*<button className="secondary" disabled=\{busy\} onClick=\{\(\) => void fillEmptyScenesFromToolbar\(\)\}>Fill empty scenes<\/button>/);
-  assert.match(source, /fillEmptyScenesNow\(current, \{ stock: false, quiet: true \}\)/);
+  // Source answers keep free stock on: quiet fill only, never stock: false.
+  assert.match(source, /fillEmptyScenesNow\(current, \{ quiet: true \}\)/);
+  assert.doesNotMatch(source, /fillEmptyScenesNow\([^\)]*stock:\s*false/);
   assert.match(source, /const own = await ownMediaForFill\(current\.id\)/);
   assert.match(source, /fillEmptyScenes\(current, \{ own \}\)/);
   assert.match(source, /setStatus\(`Filling \$\{emptyBefore\} empty scene\$\{emptyBefore === 1 \? "" : "s"\} from your media/);
@@ -423,6 +430,15 @@ test("fill every empty scene starts with own media and offers Civitai videos onl
   assert.match(source, /videos_in_auto_fill: civitaiVideosInAutoFill/);
   assert.match(source, /setCivitaiVideosInAutoFill\(view\.videos_in_auto_fill === true\)/);
   assert.match(source, /Use Civitai videos in auto-fill/);
+  assert.match(source, /Find Civitai video/);
+  assert.match(source, /searchCivitai\(activeScene\.id, "video"\)/);
+  assert.match(source, /audioLevel: 0/);
+  assert.match(source, /No Pexels match for this scene/);
+  assert.match(source, /Connect Pexels in Settings to fill this scene/);
+  assert.match(source, /Civitai found nothing safe for this scene/);
+  assert.match(source, /Videos on Civitai belong to their creators/);
+  // After own uploads, fill continues instead of returning early.
+  assert.match(source, /await admitPendingFiles\(current\);\s*\n\s*current = \(await api\.getProject\(current\.id\)\)\.project;/);
 });
 
 test("320px and reduced motion styles are explicit", async () => {
