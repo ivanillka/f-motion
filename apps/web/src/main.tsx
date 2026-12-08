@@ -19,6 +19,7 @@ import {
   isWideMedia,
   defaultVideoArchitecture,
   previewMediaShouldLoop,
+  previewClipTimeSec,
   nextBriefQuestion,
   parseBriefChat,
   createEntryState,
@@ -202,7 +203,22 @@ interface CivitaiSettingsView {
   server_max_nsfw_level: "None" | "Soft" | "Mature" | "X";
 }
 const civitaiRightsNotice = "Images on Civitai belong to their creators and may not be licensed for reuse or commercial use. You are responsible for permission.";
+const civitaiVideoRightsNotice = "Videos on Civitai belong to their creators and may not be licensed for reuse or commercial use. You are responsible for permission.";
 const civitaiLevelOrder = ["None", "Soft", "Mature", "X"] as const;
+/** Why a scene stayed empty after auto-fill, shown on the card and in Media. */
+type EmptySceneReason =
+  | "no_pexels_match"
+  | "connect_pexels"
+  | "civitai_nothing"
+  | "search_failed"
+  | "mix_generation";
+const EMPTY_SCENE_REASON_TEXT: Record<EmptySceneReason, string> = {
+  no_pexels_match: "No Pexels match for this scene",
+  connect_pexels: "Connect Pexels in Settings to fill this scene",
+  civitai_nothing: "Civitai found nothing safe for this scene",
+  search_failed: "Search failed, try again",
+  mix_generation: "Kept for AI diagram or footage generation"
+};
 type CivitaiLevel = typeof civitaiLevelOrder[number];
 interface MixkitMatch {
   id: number;
@@ -420,6 +436,7 @@ export function App() {
   const [showAllDrafts, setShowAllDrafts] = useState(false);
   const [sceneMedia, setSceneMedia] = useState<Record<string, SceneMediaView>>({});
   const [sceneProgress, setSceneProgress] = useState<Record<string, "finding" | "inspecting" | "ready" | "needs_media">>({});
+  const [sceneEmptyReasons, setSceneEmptyReasons] = useState<Record<string, EmptySceneReason>>({});
   const mediaTransition = useRef(0);
   const searchTransition = useRef(0);
   const searchAbort = useRef<AbortController | null>(null);
@@ -427,7 +444,8 @@ export function App() {
   const [civitaiCandidates, setCivitaiCandidates] = useState<CivitaiMatch[]>([]);
   const stockSearchQueryRef = useRef("");
   const civitaiSearchQueryRef = useRef("");
-  const civitaiSearchContextRef = useRef<{ sceneId: string; query: string; orientation: "portrait" | "landscape" } | undefined>(undefined);
+  const [civitaiSearchMediaType, setCivitaiSearchMediaType] = useState<"image" | "video">("image");
+  const civitaiSearchContextRef = useRef<{ sceneId: string; query: string; orientation: "portrait" | "landscape"; mediaType: "image" | "video" } | undefined>(undefined);
   const [civitaiSettings, setCivitaiSettings] = useState<CivitaiSettingsView>();
   const [civitaiUsername, setCivitaiUsername] = useState("");
   const [civitaiSort, setCivitaiSort] = useState("Most Reactions");
@@ -1363,31 +1381,31 @@ export function App() {
     options: { animateStills?: boolean; choice?: VisualSourceId } = {}
   ) {
     setStep("editor");
-    if (pendingFiles.length) {
+    const pendingCount = pendingFiles.length;
+    if (pendingCount) {
       await admitPendingFiles(current);
-      if (options.animateStills) await beginAnimateStillsQueue(current.id);
-      return;
+      current = (await api.getProject(current.id)).project;
+      applyProject(current);
     }
-    // Own photos, Civitai references, FAL images and a mix that still needs the
-    // photos are placed scene by scene, so only a real Pexels answer fills the
-    // whole storyboard at once.
-    const fillFromStock = pexelsReady
-      && plan.media !== "own"
-      && options.choice !== "own"
-      && options.choice !== "civitai"
-      && options.choice !== "fal"
-      && options.choice !== "mix";
-    if (!fillFromStock) {
+    // Own, Civitai, FAL and mix answers keep their guidance line, then the same
+    // fill path runs: own library, free Pexels stock, then opted-in Civitai videos.
+    // Civitai images stay references; FAL stays behind per-scene price and confirm.
+    const sourceLed = plan.media === "own"
+      || options.choice === "own"
+      || options.choice === "civitai"
+      || options.choice === "fal"
+      || options.choice === "mix";
+    if (sourceLed) {
       setStatus(ownMediaStatus(options.choice));
       if (options.animateStills) {
         setStatus("Turn photos into motion is on. Drop photos on scenes, then use Animate this image (your FAL key).");
       }
-      // Own photos still fill every empty scene, evenly spread, before hand edits.
       try {
-        await fillEmptyScenesNow(current, { stock: false, quiet: true });
+        await fillEmptyScenesNow(current, { quiet: true });
       } catch {
         // The guidance above already says what to do next.
       }
+      if (options.animateStills) await beginAnimateStillsQueue(current.id);
       return;
     }
     try {
@@ -1398,6 +1416,7 @@ export function App() {
         ? "Storyboard ready. Connect Pexels in Settings, or add your own photos."
         : "Storyboard ready. Pexels videos could not be matched yet. Add your own photos or try Settings.");
     }
+    if (options.animateStills) await beginAnimateStillsQueue(current.id);
   }
 
   /** Sequential FAL image-to-video for ready photos, price first, then confirm (one at a time). */
@@ -1484,12 +1503,15 @@ export function App() {
     setStep("editor");
     if (pendingFiles.length) {
       await admitPendingFiles(current);
-      return;
+      current = (await api.getProject(current.id)).project;
+      applyProject(current);
     }
-    if (plan.media === "own" || choice === "own" || choice === "civitai" || choice === "fal") {
+    // Own, Civitai, FAL and mix keep their status line, then free stock can fill
+    // whatever the uploads left empty. Civitai images stay references only.
+    if (plan.media === "own" || choice === "own" || choice === "civitai" || choice === "fal" || choice === "mix") {
       setStatus(ownMediaStatus(choice));
       try {
-        await fillEmptyScenesNow(current, { stock: false, quiet: true });
+        await fillEmptyScenesNow(current, { quiet: true });
       } catch {
         // The guidance above already says what to do next.
       }
@@ -2132,9 +2154,11 @@ export function App() {
   async function attachMediaWhenReady(
     assetId: string,
     projectId: string,
-    intendedSceneId: string
+    intendedSceneId: string,
+    options: { audioLevel?: number; quiet?: boolean } = {}
   ): Promise<boolean> {
-    setStatus("Waiting for media inspection…");
+    // Quiet fills keep the source-led guidance line (own / Civitai / FAL / mix).
+    if (!options.quiet) setStatus("Waiting for media inspection…");
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
       const media = await api.request<SceneMediaView>(`/api/projects/${projectId}/media/${assetId}`);
@@ -2147,12 +2171,19 @@ export function App() {
             scene: {
               ...scene,
               duration_ms: sceneDurationForMedia(media.detected?.duration_ms, scene.duration_ms),
-              media_id: assetId
+              media_id: assetId,
+              ...(options.audioLevel !== undefined ? { audio_level: options.audioLevel } : {})
             }
           });
           applyProject(updated);
           setSceneMedia((current) => ({ ...current, [media.id]: media }));
           setSceneProgress((current) => ({ ...current, [intendedSceneId]: "ready" }));
+          setSceneEmptyReasons((current) => {
+            if (!(intendedSceneId in current)) return current;
+            const next = { ...current };
+            delete next[intendedSceneId];
+            return next;
+          });
           return true;
         } catch (error) {
           if (error instanceof ApiResponseError && error.status === 409) {
@@ -2168,15 +2199,22 @@ export function App() {
       if (media.state !== "admitted" && media.state !== "inspecting") return false;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
-    setStatus("Media is still inspecting. Try again in a moment.");
+    if (!options.quiet) setStatus("Media is still inspecting. Try again in a moment.");
     return false;
   }
 
-  async function fillStockStoryboard(snapshot: ProjectSnapshot): Promise<void> {
+  function noteEmptySceneReason(sceneId: string, reason: EmptySceneReason) {
+    setSceneEmptyReasons((current) => ({ ...current, [sceneId]: reason }));
+  }
+
+  async function fillStockStoryboard(
+    snapshot: ProjectSnapshot,
+    options: { quiet?: boolean } = {}
+  ): Promise<void> {
     setSceneProgress(Object.fromEntries(
       snapshot.scenes.map((scene) => [scene.id, scene.media_id ? "ready" as const : "finding" as const])
     ));
-    setStatus("Finding licensed media for each scene…");
+    if (!options.quiet) setStatus("Finding licensed media for each scene…");
     const body = await api.request<{
       results: Array<{
         scene_id: string;
@@ -2188,18 +2226,31 @@ export function App() {
       body: "{}"
     });
     for (const result of body.results) {
-      if (result.state === "skipped") continue;
+      if (result.state === "skipped") {
+        const scene = snapshot.scenes.find(({ id }) => id === result.scene_id);
+        if (scene && !scene.media_id && !sceneUsesStock(scene)) {
+          noteEmptySceneReason(result.scene_id, "mix_generation");
+        }
+        continue;
+      }
       if (result.state !== "matched" || !result.asset) {
         setSceneProgress((current) => ({ ...current, [result.scene_id]: "needs_media" }));
+        noteEmptySceneReason(result.scene_id, "no_pexels_match");
         continue;
       }
       setSceneProgress((current) => ({ ...current, [result.scene_id]: "inspecting" }));
-      const attached = await attachMediaWhenReady(result.asset.id, snapshot.id, result.scene_id);
-      if (!attached) setSceneProgress((current) => ({ ...current, [result.scene_id]: "needs_media" }));
+      const attached = await attachMediaWhenReady(result.asset.id, snapshot.id, result.scene_id, {
+        quiet: options.quiet
+      });
+      if (!attached) {
+        setSceneProgress((current) => ({ ...current, [result.scene_id]: "needs_media" }));
+        noteEmptySceneReason(result.scene_id, "search_failed");
+      }
     }
     const { project: refreshed } = await api.getProject(snapshot.id);
     setProject(refreshed);
     setSceneMedia(await loadSceneMediaViews(api, refreshed));
+    if (options.quiet) return;
     const readyCount = refreshed.scenes.filter((scene) => scene.media_id).length;
     const generated = refreshed.scenes.filter((scene) => scene.picture === "footage" || scene.picture === "document").length;
     setStatus(generated
@@ -2263,13 +2314,23 @@ export function App() {
     let stockRan = false;
     if (current.scenes.some((scene) => !scene.media_id) && options.stock !== false) {
       if (pexelsReady) {
-        await fillStockStoryboard(current);
+        await fillStockStoryboard(current, { quiet: Boolean(options.quiet) });
         stockRan = true;
         current = (await api.getProject(current.id)).project;
+      } else {
+        for (const scene of current.scenes) {
+          if (scene.media_id) continue;
+          if (!sceneUsesStock(scene)) noteEmptySceneReason(scene.id, "mix_generation");
+          else noteEmptySceneReason(scene.id, "connect_pexels");
+        }
       }
       if (current.scenes.some((scene) => !scene.media_id)) {
         current = await fillEmptyScenesFromCivitaiVideos(current, Boolean(options.quiet));
       }
+    }
+    for (const scene of current.scenes) {
+      if (scene.media_id) continue;
+      if (!sceneUsesStock(scene)) noteEmptySceneReason(scene.id, "mix_generation");
     }
     const views = await loadSceneMediaViews(api, current);
     setSceneMedia((existing) => ({ ...existing, ...views }));
@@ -2282,6 +2343,8 @@ export function App() {
         setStatus(stockRan
           ? "Licensed media attached for every scene. Review attribution, then render."
           : "Every scene has media. Review the storyboard, then export.");
+      } else if (!pexelsReady && readyCount === 0) {
+        setStatus("Storyboard ready. Add your own photos; any other source needs a key in Settings first.");
       } else {
         setStatus(`${readyCount} of ${current.scenes.length} scenes have media. Add the rest by hand or connect licensed stock in Settings.`);
       }
@@ -2333,6 +2396,7 @@ export function App() {
         const candidate = body.results.find((result) => civitaiMatchIsVideo(result) && !used.has(result.id));
         if (!candidate) {
           setSceneProgress((progress) => ({ ...progress, [scene.id]: "needs_media" }));
+          noteEmptySceneReason(scene.id, "civitai_nothing");
           continue;
         }
         used.add(candidate.id);
@@ -2341,8 +2405,13 @@ export function App() {
           method: "POST",
           body: JSON.stringify({ query, civitai_id: candidate.id, media_type: "video" })
         });
-        if (!await attachMediaWhenReady(copied.asset.id, current.id, scene.id)) {
+        // Civitai clips start muted; the owner can raise the scene level later.
+        if (!await attachMediaWhenReady(copied.asset.id, current.id, scene.id, {
+          audioLevel: 0,
+          quiet
+        })) {
           setSceneProgress((progress) => ({ ...progress, [scene.id]: "needs_media" }));
+          noteEmptySceneReason(scene.id, "search_failed");
         }
         current = (await api.getProject(current.id)).project;
       } catch (error) {
@@ -2353,6 +2422,7 @@ export function App() {
           return current;
         }
         setSceneProgress((progress) => ({ ...progress, [scene.id]: "needs_media" }));
+        noteEmptySceneReason(scene.id, "search_failed");
       }
     }
     return current;
@@ -2504,7 +2574,7 @@ export function App() {
   }
 
   function civitaiSearchPath(
-    context: { query: string; orientation: "portrait" | "landscape" },
+    context: { query: string; orientation: "portrait" | "landscape"; mediaType: "image" | "video" },
     cursor?: string,
     modelId?: number
   ) {
@@ -2515,20 +2585,22 @@ export function App() {
       sort: civitaiSort,
       period: civitaiPeriod,
       nsfw: civitaiNsfwLevel,
+      ...(context.mediaType === "video" ? { mediaType: "video" as const } : {}),
       ...(cursor ? { cursor } : {}),
       ...(modelId ? { modelId } : {})
     }).toString()}`;
   }
 
-  async function searchCivitai(sceneId: string) {
+  async function searchCivitai(sceneId: string, mediaType: "image" | "video" = "image") {
     const scene = project?.scenes.find(({ id }) => id === sceneId);
     if (!scene || !project) return;
     const intent = await sceneMediaIntentForScene(project, scene, architecture);
     const query = intent.stock_queries[0]?.slice(0, 100);
     if (!query) return;
     civitaiSearchQueryRef.current = query;
+    setCivitaiSearchMediaType(mediaType);
     const orientation = architecture.delivery === "youtube" ? "landscape" : "portrait";
-    const context = { sceneId, query, orientation } as const;
+    const context = { sceneId, query, orientation, mediaType } as const;
     civitaiSearchContextRef.current = context;
     searchAbort.current?.abort();
     const controller = new AbortController();
@@ -2537,7 +2609,9 @@ export function App() {
     setCivitaiCandidates([]);
     setCivitaiCursor(undefined);
     setCivitaiModelId(undefined);
-    setStatus("Finding safe Civitai images for this scene…");
+    setStatus(mediaType === "video"
+      ? "Finding safe Civitai videos for this scene…"
+      : "Finding safe Civitai images for this scene…");
     try {
       const body = await api.request<{ results: CivitaiMatch[]; next_cursor?: string; model_id?: number }>(
         civitaiSearchPath(context),
@@ -2547,13 +2621,17 @@ export function App() {
       setCivitaiCandidates(body.results);
       setCivitaiCursor(body.next_cursor);
       setCivitaiModelId(body.model_id);
-      setStatus(body.results.length ? "Choose the image that fits this scene." : "No safe Civitai images found. Refine the search.");
+      setStatus(body.results.length
+        ? (mediaType === "video" ? "Choose the video that fits this scene." : "Choose the image that fits this scene.")
+        : (mediaType === "video" ? "No safe Civitai videos found. Refine the search." : "No safe Civitai images found. Refine the search."));
     } catch (error) {
       if (!controller.signal.aborted) {
         const type = error instanceof ApiResponseError ? error.body.type : undefined;
         setStatus(type === "civitai_not_connected"
           ? "Connect a Civitai API key in Settings to use this NSFW level, or choose None or Soft."
-          : "Civitai image search failed. Your scene edits are safe.");
+          : (mediaType === "video"
+            ? "Civitai video search failed. Your scene edits are safe."
+            : "Civitai image search failed. Your scene edits are safe."));
       }
     }
   }
@@ -2597,7 +2675,7 @@ export function App() {
         method: "POST",
         body: JSON.stringify({ query, civitai_id: candidate.id, ...(video ? { media_type: "video" } : {}) })
       });
-      if (await attachMediaWhenReady(body.asset.id, project.id, sceneId)) {
+      if (await attachMediaWhenReady(body.asset.id, project.id, sceneId, video ? { audioLevel: 0 } : {})) {
         setStatus(`Scene media selected · ${video ? "video" : "image"} by ${candidate.creator} on Civitai`);
       }
     } catch (error) {
@@ -3658,8 +3736,11 @@ export function App() {
   // a scrub shows the same crop the export would render at that moment.
   // Contain draws the blurred, moving backdrop and the whole picture above it,
   // which is what the worker composites for a scene that keeps its text whole.
+  // Idle browsing may loop; live play also loops so a short clip fills the scene
+  // the same way the worker's -stream_loop -1 path does.
+  const previewVideoLoops = previewMediaShouldLoop(livePlaying, previewFrozen) || livePlaying;
   const previewMediaNode = (motion: boolean) => previewMedia?.detected?.type === "video/mp4"
-    ? <video ref={previewVideoRef} key={previewScene?.id} src={previewUrl} muted playsInline autoPlay={livePlaying} loop={previewMediaShouldLoop(livePlaying, previewFrozen)} controls={false} preload="metadata" draggable={false} style={motion ? previewPosition : previewStillPosition} onLoadedMetadata={(event) => notePreviewPixels(previewUrl, event.currentTarget.videoWidth, event.currentTarget.videoHeight)} />
+    ? <video ref={previewVideoRef} key={previewScene?.id} src={previewUrl} muted playsInline autoPlay={livePlaying} loop={previewVideoLoops} controls={false} preload="metadata" draggable={false} style={motion ? previewPosition : previewStillPosition} onLoadedMetadata={(event) => notePreviewPixels(previewUrl, event.currentTarget.videoWidth, event.currentTarget.videoHeight)} />
     : <img key={previewScene?.id} src={previewUrl} alt={previewMedia?.attribution ? `Selected stock video by ${previewMedia.attribution.creator}` : "Selected gallery media"} draggable={false} style={motion ? previewPosition : previewStillPosition} onLoad={(event) => notePreviewPixels(previewUrl, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} />;
   const playhead = livePlayhead(project?.scenes ?? [], playSceneId || previewScene?.id || "", sceneElapsedMs);
   playheadOffsetRef.current = playhead.offsetMs;
@@ -3990,10 +4071,25 @@ export function App() {
   }, [livePlaying]);
   useEffect(() => {
     const video = previewVideoRef.current;
-    if (!video) return;
+    if (!video || previewMedia?.detected?.type !== "video/mp4") return;
+    // Seek the clip clock the worker uses: start at 0, loop when short, trim when long.
+    const mediaDurationSec = previewMedia.detected.duration_ms
+      ? previewMedia.detected.duration_ms / 1000
+      : (Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined);
+    const at = previewClipTimeSec(sceneElapsedMs, mediaDurationSec);
+    const drift = Number.isFinite(video.duration) && video.duration > 0
+      ? Math.abs(video.currentTime - at)
+      : 0;
+    // Scrubs and pauses land exactly; live play only corrects a large drift or wrap.
+    if (drift > (livePlaying ? 0.35 : 0.05)) {
+      try { video.currentTime = at; } catch { /* metadata not ready yet */ }
+    }
+    // Stage preview stays silent; export applies audio_level (Civitai clips start at 0).
+    video.muted = true;
+    video.volume = 0;
     if (livePlaying) void video.play().catch(() => undefined);
     else video.pause();
-  }, [livePlaying, previewUrl, previewScene?.id]);
+  }, [livePlaying, previewUrl, previewScene?.id, sceneElapsedMs, previewMedia?.detected?.type, previewMedia?.detected?.duration_ms]);
   const inApp = authReady && Boolean(token) && step !== "sign-in";
   const partnerBrands = showsPartnerBrands(token ?? "", String(import.meta.env.VITE_PARTNER_BRAND_EMAIL ?? ""));
   const createFlow = step === "brief" || step === "media" || step === "editor" || step === "render";
@@ -4583,8 +4679,10 @@ export function App() {
               <span className="scene-empty">
                 {sceneProgress[scene.id] === "finding" ? "Finding…"
                   : sceneProgress[scene.id] === "inspecting" ? "Checking…"
-                    : sceneProgress[scene.id] === "needs_media" ? "Add media"
-                      : media ? "Checking media" : "No media"}
+                    : sceneEmptyReasons[scene.id]
+                      ? EMPTY_SCENE_REASON_TEXT[sceneEmptyReasons[scene.id]!]
+                      : sceneProgress[scene.id] === "needs_media" ? "Add media"
+                        : media ? "Checking media" : "No media"}
               </span>
             )}
           <strong>Scene {scene.order + 1} · {(scene.duration_ms / 1000).toFixed(1)}s{scene.picture === "stock" ? " · Pexels" : scene.picture === "footage" ? " · AI video" : scene.picture === "document" ? " · Diagram" : ""}</strong>
@@ -4603,7 +4701,7 @@ export function App() {
           <div className="scene-strip-actions">
             <button className="secondary" disabled={activeScene.order === 0} aria-label={`Move scene ${activeSceneNumber} earlier`} onClick={() => void moveScene(activeScene.id, activeScene.order - 1)}>Up</button>
             <button className="secondary" disabled={activeScene.order === project.scenes.length - 1} aria-label={`Move scene ${activeSceneNumber} later`} onClick={() => void moveScene(activeScene.id, activeScene.order + 1)}>Down</button>
-            <button className="secondary" disabled={project.scenes.length >= MAX_STORYBOARD_SCENES} onClick={() => void addScene()}>Add scene</button>
+            <button className="secondary" disabled={busy || project.scenes.length >= MAX_STORYBOARD_SCENES} onClick={() => void addScene()}>Add scene</button>
             {project.scenes.some((scene) => !scene.media_id) && (
               <button className="secondary" disabled={busy} onClick={() => void fillEmptyScenesFromToolbar()}>Fill empty scenes</button>
             )}
@@ -5116,6 +5214,9 @@ export function App() {
             {activeScene.picture === "stock" ? <p>This shot is stock footage.</p> : null}
             {activeScene.picture === "footage" ? <p>This shot is AI footage. Generate a still, then animate it.</p> : null}
             {activeScene.picture === "document" ? <p>This shot is a diagram: a simple drawn scheme or plan. Generate an AI image.</p> : null}
+            {!activeMedia && sceneEmptyReasons[activeScene.id] ? (
+              <p className="crop-hint" role="status">{EMPTY_SCENE_REASON_TEXT[sceneEmptyReasons[activeScene.id]!]}</p>
+            ) : null}
             <button className={!pexelsCredential?.connected ? "locked-feature" : undefined}
               disabled={busy || (Boolean(pexelsCredential?.connected) && !activeScene.visual_prompt)}
               aria-label={activeMedia
@@ -5156,10 +5257,17 @@ export function App() {
               </div>
               <button disabled={busy || !activeScene.visual_prompt}
                 aria-label={`Find safe Civitai images for scene ${activeSceneNumber}`}
-                onClick={() => void searchCivitai(activeScene.id)}>
+                onClick={() => void searchCivitai(activeScene.id, "image")}>
                 Find Civitai image
               </button>
-              <p className="crop-hint">{civitaiRightsNotice}</p>
+              <button disabled={busy || !activeScene.visual_prompt}
+                aria-label={`Find safe Civitai videos for scene ${activeSceneNumber}`}
+                onClick={() => void searchCivitai(activeScene.id, "video")}>
+                Find Civitai video
+              </button>
+              <p className="crop-hint">{civitaiSearchMediaType === "video" || civitaiCandidates.some(civitaiMatchIsVideo)
+                ? civitaiVideoRightsNotice
+                : civitaiRightsNotice}</p>
             </>}
             <button className={!falCredential?.connected || falUnavailable ? "locked-feature" : undefined}
               disabled={busy || falGenBusy}
@@ -5199,18 +5307,42 @@ export function App() {
         <button disabled={busy} onClick={() => void selectStock(activeScene.id, candidate)}>Select for scene {activeSceneNumber}</button>
       </article>)}</div>}
 
-      {!civitaiUnavailable && civitaiCandidates.length > 0 && <div className="candidates" onScroll={onCivitaiCandidatesScroll} aria-label={`Safe Civitai image options for scene ${activeSceneNumber}`}>
-        <p className="crop-hint">{civitaiRightsNotice}</p>
-        {civitaiCandidates.map((candidate) => <article key={candidate.id} className="candidate">
-          <div className="candidate-preview">
-            <img src={candidate.previewUrl} alt={`Civitai preview by ${candidate.creator}`} />
-            {candidate.fit != null && <span className="fit-badge">{candidate.fit}% match</span>}
-          </div>
-          <a href={candidate.postUrl ?? candidate.attributionUrl} target="_blank" rel="noreferrer">{candidate.creator} on Civitai</a>
-          <button disabled={busy} onClick={() => void selectCivitai(activeScene.id, candidate)}>Select for scene {activeSceneNumber}</button>
-        </article>)}
+      {!civitaiUnavailable && civitaiCandidates.length > 0 && <div className="candidates" onScroll={onCivitaiCandidatesScroll} aria-label={`Safe Civitai ${civitaiSearchMediaType === "video" ? "video" : "image"} options for scene ${activeSceneNumber}`}>
+        <p className="crop-hint">{civitaiSearchMediaType === "video" ? civitaiVideoRightsNotice : civitaiRightsNotice}</p>
+        {civitaiCandidates.map((candidate) => {
+          const video = civitaiMatchIsVideo(candidate);
+          return <article key={candidate.id} className="candidate">
+            <div className="candidate-preview">
+              {video
+                ? <video
+                    className="civitai-video-preview"
+                    src={candidate.previewUrl}
+                    muted
+                    playsInline
+                    loop
+                    preload="metadata"
+                    onMouseEnter={(event) => { void event.currentTarget.play().catch(() => undefined); }}
+                    onMouseLeave={(event) => { event.currentTarget.pause(); event.currentTarget.currentTime = 0; }}
+                    onFocus={(event) => { void event.currentTarget.play().catch(() => undefined); }}
+                    onBlur={(event) => { event.currentTarget.pause(); event.currentTarget.currentTime = 0; }}
+                    onClick={(event) => {
+                      const node = event.currentTarget;
+                      if (node.paused) void node.play().catch(() => undefined);
+                      else node.pause();
+                    }}
+                    aria-label={`Muted Civitai video preview by ${candidate.creator}`}
+                  />
+                : <img src={candidate.previewUrl} alt={`Civitai preview by ${candidate.creator}`} />}
+              {candidate.fit != null && <span className="fit-badge">{candidate.fit}% match</span>}
+            </div>
+            <a href={candidate.postUrl ?? candidate.attributionUrl} target="_blank" rel="noreferrer">{candidate.creator} on Civitai</a>
+            <button disabled={busy} onClick={() => void selectCivitai(activeScene.id, candidate)}>Select for scene {activeSceneNumber}</button>
+          </article>;
+        })}
         {civitaiCursor && <button className="secondary" disabled={civitaiLoadingMore} onClick={() => void loadMoreCivitai()}>
-          {civitaiLoadingMore ? "Loading more…" : "Load more images"}
+          {civitaiLoadingMore
+            ? "Loading more…"
+            : (civitaiSearchMediaType === "video" ? "Load more videos" : "Load more images")}
         </button>}
       </div>}
 

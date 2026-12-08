@@ -403,6 +403,32 @@ test("render job keeps a zero audio_level as a muted stream, not stripped", () =
   assert.match(args, /anullsrc=/);
   assert.match(args, /-c:a aac/);
 });
+test("a Civitai-style muted mp4 scene loops or trims and cover crops like the preview", () => {
+  const withMedia = {
+    ...snapshot,
+    scenes: [{
+      ...snapshot.scenes[0],
+      media_id: "civitai-clip",
+      audio_level: 0,
+      duration_ms: 3000,
+      focal_x: 0.4,
+      focal_y: 0.6
+    }]
+  };
+  const job = buildRenderJobWithProfile(
+    withMedia,
+    "preview.mp4",
+    { "civitai-clip": { path: "/tmp/civitai.mp4", type: "video/mp4" } },
+    "/tmp/job",
+    { width: 1080, height: 1920 }
+  );
+  const args = job.clips[0].args.join(" ");
+  assert.match(args, /-stream_loop -1/);
+  assert.match(args, /-t 3\b/);
+  assert.match(args, /1080x1920|1080:1920/);
+  assert.match(args, /force_original_aspect_ratio=increase/);
+  assert.match(args, /volume=0[^.\d]|volume=0$/);
+});
 test("render job omits subtitles when caption is empty", () => {
   const noCaption = { ...snapshot, scenes: [{ ...snapshot.scenes[0], caption: "" }] };
   const job = buildRenderJob(noCaption, "preview.mp4", {}, "/tmp/job");

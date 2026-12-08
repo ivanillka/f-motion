@@ -345,10 +345,50 @@ function shotMsForLine(line: string): number {
   return Math.min(15_000, Math.max(500, words * 380));
 }
 
+/**
+ * Short narrative beats used when a brief yields fewer captions than scenes.
+ * Combined with the topic so every card gets a distinct plain sentence.
+ */
+const STORY_CAPTION_ROLES = [
+  "looking closer",
+  "the turn that matters",
+  "finding the rhythm",
+  "what happens next",
+  "where it lands",
+  "the moment that stays"
+] as const;
+
+/** One plain sentence from the topic plus a story role; keeps the owner's spelling. */
+function captionFromStoryRole(topic: string, role: string, seen: Set<string>): string {
+  const subject = stripOverlayNoise(topic)
+    .replace(/^(?:please\s+)?(?:make|create|build)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:short\s+|quick\s+|simple\s+)?(?:reel|video|clip|story|slideshow)\b\s*(?:about|of|on|from|for)?\s*/iu, "")
+    .replace(/[.!?]+$/u, "")
+    .trim();
+  if (!subject) return "";
+  const candidates = [
+    `${subject}: ${role}`,
+    `${role} in ${subject}`,
+    role
+  ];
+  for (const candidate of candidates) {
+    const caption = subjectCaption(candidate);
+    const key = caption.replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
+    if (!caption || seen.has(key) || isGenericCta(caption)) continue;
+    seen.add(key);
+    return caption;
+  }
+  return "";
+}
+
 function fillCaptions(brief: string, source: StoryboardSource, sceneCount: number, cta: string): string[] {
   const bodyCount = cta ? Math.max(0, sceneCount - 1) : sceneCount;
-  const unwrapped = unwrapHostCopy(source.caption ?? "", brief);
   // "Video from 5 photos" is a stand-in for an empty brief, not copy for a card.
+  if (isPhotoPlaceholderBrief(brief) && !source.caption?.trim()) {
+    const empty = Array.from({ length: bodyCount }, () => "");
+    if (cta) empty.push(cta);
+    return empty;
+  }
+  const unwrapped = unwrapHostCopy(source.caption ?? "", brief);
   const narrative = unwrapped || (isPhotoPlaceholderBrief(brief) ? "" : brief.trim());
   const fragments = narrative
     .split(/(?:[.!?]+(?:\s+|$)|[,;]\s*)/u)
@@ -375,9 +415,28 @@ function fillCaptions(brief: string, source: StoryboardSource, sceneCount: numbe
   // Only free-form sentences are normalized into a full plain sentence.
   for (const part of titleParts) push(part, titleParts.length === 1);
   if (!unique.length && narrative) push(narrative, true);
+  const topic = narrative || brief.trim();
   const captions: string[] = [];
+  let roleSlot = 0;
   for (let order = 0; order < bodyCount; order += 1) {
-    captions.push(unique[order] ?? "");
+    const written = unique[order] ?? "";
+    if (written) {
+      captions.push(written);
+      continue;
+    }
+    // A short brief still fills every scene: topic first, then story roles.
+    if (!captions.some(Boolean) && topic && !isPhotoPlaceholderBrief(brief)) {
+      const first = subjectCaption(topic);
+      const key = first.replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
+      if (first && !seen.has(key)) {
+        seen.add(key);
+        captions.push(first);
+        continue;
+      }
+    }
+    const role = STORY_CAPTION_ROLES[roleSlot % STORY_CAPTION_ROLES.length] ?? "what happens next";
+    roleSlot += 1;
+    captions.push(isPhotoPlaceholderBrief(brief) ? "" : captionFromStoryRole(topic, role, seen));
   }
   if (cta) captions.push(cta);
   return captions;
@@ -660,6 +719,7 @@ export function fillEmptyScenes(
   }
 
   const purpose = project.brief?.purpose?.trim() ?? "";
+  const photoPlaceholder = isPhotoPlaceholderBrief(purpose);
   let purposeSpent = false;
   const filled: FilledScene[] = [];
   const scenes = ordered.map((scene, index) => {
@@ -667,7 +727,8 @@ export function fillEmptyScenes(
     if (!pick) return scene;
     filled.push({ scene_id: scene.id, media_id: pick.media.media_id, source: pick.source });
     let caption = scene.caption;
-    if (!caption.trim()) {
+    // Owner captions stay put. The photo-only fallback leaves cards empty on purpose.
+    if (!caption.trim() && !photoPlaceholder) {
       const title = pick.media.title;
       // The purpose line lands once, so the reel does not repeat one sentence.
       const usePurpose = !title && Boolean(purpose) && !purposeSpent;

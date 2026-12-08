@@ -483,7 +483,7 @@ header strong {
   letter-spacing: 0.04em;
   text-decoration: none;
 }
-/* Provider chips read as one rose family whether Pexels, FAL or Fotium is on:
+/* Provider chips read as one rose family whether Pexels, FAL or More is on:
    rose is the only decorative accent in the studio. */
 .header-actions .brand-mark.is-on {
   color: var(--accent-soft);
@@ -1438,7 +1438,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .candidates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-height: 70vh; overflow-y: auto; }
 .candidate { display: grid; gap: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 .candidate-preview { position: relative; }
-.candidate-preview img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 6px; display: block; }
+.candidate-preview img,
+.candidate-preview video.civitai-video-preview {
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  object-fit: cover;
+  border-radius: 6px;
+  display: block;
+  background: #111;
+}
 .fit-badge {
   position: absolute;
   top: 8px;

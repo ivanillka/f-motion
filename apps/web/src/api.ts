@@ -1185,6 +1185,20 @@ export function previewMediaShouldLoop(livePlaying: boolean, frozen: boolean): b
   return !livePlaying && !frozen;
 }
 
+/**
+ * Clip time the stage seeks for a video scene, matching the worker's
+ * `-stream_loop -1 -t duration` path: start at zero, loop when the clip is
+ * shorter than the scene, and freeze at the last frame when scrubbed past the
+ * end of a longer clip that is trimmed to the scene length.
+ */
+export function previewClipTimeSec(sceneElapsedMs: number, mediaDurationSec?: number): number {
+  const elapsed = Math.max(0, sceneElapsedMs) / 1000;
+  if (!(mediaDurationSec && mediaDurationSec > 0)) return elapsed;
+  if (elapsed < mediaDurationSec) return elapsed;
+  // Loop the same way FFmpeg stream_loop does when the clip is shorter than the scene.
+  return elapsed % mediaDurationSec;
+}
+
 export async function sceneMediaIntentForScene(
   snapshot: ProjectSnapshot,
   scene: Scene,

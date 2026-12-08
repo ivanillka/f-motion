@@ -8,6 +8,8 @@ studio under **Settings → What’s new**. Product version lives in root
 
 ### Studio
 
+- Auto-fill now finishes every empty scene after own uploads: remaining slots take free Pexels stock (and opted-in Civitai videos), each empty card shows why it stayed empty, and a short brief still gets a distinct caption on every scene from the topic and story roles. Ship together with Pages, the API, and the VPS in one release.
+- **Find Civitai video** in the scene Media tab searches with the same creator, sort, period, and NSFW filters as images, shows muted looping previews, and attaches clips with scene audio muted by default. Ship together with Pages, the API, and the VPS in one release.
 - **Fill empty scenes** in the scene strip fills every scene without media in one pass: your own library first, then licensed Pexels stock when Pexels is connected, and, only while **Use Civitai videos in auto-fill** is on in Settings, safe Civitai videos. Copying a Civitai video stays free, the pick goes through the same media inspection as a hand choice, scenes that already have media are never touched, and mix reels keep their diagram and AI footage scenes free for generation. Ship together with Pages, the API, and the VPS in one release.
 
 - Spoken scenes follow the real voice take: each scene lasts as long as its line plus a short breath, and the word highlight is timed to the audio instead of a word count, so the last word is never cut off and no word is lit during silence. Ship together with Pages, the API, and the VPS in one release.
