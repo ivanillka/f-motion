@@ -2552,7 +2552,7 @@ function playRes(type: StageType, units: number): number {
 test("the stage prints the export's PlayRes type inside the safe box at any width", async ({ page }, testInfo) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route("https://e2e-storage.invalid/**", (route) => route.fulfill({ status: 200, body: "" }));
+  await mockE2eStorageWithStill(page);
   await signIn(page);
   await page.getByRole("button", { name: "Create new video" }).click();
   await briefWithOwnStill(page, "A calm launch teaser for a small team");
@@ -2643,7 +2643,11 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   // face is BorderStyle 1), inside the same inset, and a scene with no caption
   // sits where an \an5 dialogue anchored on 560 does.
   await page.setViewportSize({ width: 1440, height: 900 });
+  if (await page.getByRole("button", { name: "Pause preview" }).count()) {
+    await page.getByRole("button", { name: "Pause preview" }).click({ force: true });
+  }
   await chooseLook("Title");
+  await expect(page.locator(".caption-burn .overlay-title")).toBeVisible({ timeout: 20_000 });
   const title = await stageType(page, ".caption-burn .overlay-title");
   expect(title.fontSize / title.stageWidth).toBeCloseTo(78 / 720, 3);
   expect(title.pill).toBe("rgba(0, 0, 0, 0)");

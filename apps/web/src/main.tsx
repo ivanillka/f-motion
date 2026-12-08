@@ -3943,7 +3943,11 @@ export function App() {
     ? (project?.scenes.find(({ id }) => id === playSceneId) ?? activeScene)
     : activeScene;
   const liveOverlay = previewScene?.id === activeScene?.id;
-  const shownCaption = (liveOverlay ? overlayCaption : previewScene?.caption ?? "").trim();
+  // Prefer the live draft, then the saved scene caption, so a Title look still
+  // paints after a Style switch even if the draft field briefly lags.
+  const shownCaption = (liveOverlay
+    ? (overlayCaption.trim() || activeScene?.caption || "")
+    : previewScene?.caption ?? "").trim();
   const overlayGhost = !shownCaption && !livePlaying;
   const previewMediaRaw = previewScene?.media_id ? sceneMedia[previewScene.media_id] : undefined;
   const previewMedia = isReadyPictureMedia(previewMediaRaw) ? previewMediaRaw : undefined;
