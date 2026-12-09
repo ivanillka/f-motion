@@ -2666,6 +2666,37 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   await page.screenshot({ path: testInfo.outputPath("title-390.png") });
 });
 
+test("classic create keeps the media sources strip in the header", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  await page.getByRole("button", { name: "Create new video" }).click();
+  const strip = page.locator("aside.media-sources-strip");
+  await expect(strip).toBeVisible();
+  await expect(strip).toHaveAttribute("aria-label", "Media sources");
+  await expect(strip.getByRole("button").filter({ hasText: "My photos" })).toBeVisible();
+  await expect(strip.getByRole("button").filter({ hasText: "Pexels" })).toBeVisible();
+  await expect(strip.getByRole("button").filter({ hasText: "FAL" })).toBeVisible();
+  await expect(strip.getByText("Turn photos into motion")).toBeVisible();
+});
+
+test("create flow v2 hides the old media sources strip and key prompts", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    try { localStorage.setItem("fengine-create-flow-v2", "1"); } catch { /* ignore */ }
+  });
+  await page.goto("/app/?flow=v2");
+  await page.getByRole("button", { name: "Email me a magic link" }).click();
+  await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
+  await page.getByRole("button", { name: "Create new video" }).click();
+  await expect(page.locator('[data-create-flow="v2"]')).toBeVisible();
+  await expect(page.locator("aside.media-sources-strip")).toHaveCount(0);
+  await expect(page.getByText("Add your key", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("New options", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Turn photos into motion", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Connect FAL to use this", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Sources" })).toBeVisible();
+});
+
 test("create flow v2: one photo, one line, preview and one-tap actions", async ({ page }) => {
   await mockE2eStorageWithStill(page);
   await page.addInitScript(() => {
@@ -2676,6 +2707,7 @@ test("create flow v2: one photo, one line, preview and one-tap actions", async (
   await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
   await page.getByRole("button", { name: "Create new video" }).click();
   await expect(page.locator('[data-create-flow="v2"]')).toBeVisible();
+  await expect(page.locator("aside.media-sources-strip")).toHaveCount(0);
   await expect(page.getByText("Frame")).toHaveCount(0);
   await expect(page.getByText(/Mix in Pexels/i)).toHaveCount(0);
   await page.locator("section.create-flow-v2 input[type=file]").setInputFiles("apps/worker/test/fixtures/still.jpg");

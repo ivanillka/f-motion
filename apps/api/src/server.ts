@@ -29,6 +29,8 @@ import {
   allowedMediaTypes,
   ExternalMediaImportError,
   importExternalMedia,
+  isReadyPictureAsset,
+  isScenePictureAsset,
   reserveExternalMedia,
   maximumMediaBytes,
   logStockPickFeedback,
@@ -209,6 +211,8 @@ function isAnonymousOwnerRoute(request: express.Request): boolean {
   });
 }
 
+const SCENE_PICTURE_REQUIRED = "A scene picture must be an image or a video.";
+
 async function assertReadySceneMedia(
   ownerId: string,
   command: CommandEnvelope,
@@ -246,7 +250,32 @@ async function assertReadySceneMedia(
     if (!media?.repository) throw new ValidationError("media_id not ready");
     const asset = await media.repository.get(ownerId, command.project_id, mediaId);
     if (!asset || asset.state !== "ready") throw new ValidationError("media_id not ready");
+    if (!isReadyPictureAsset(asset)) throw new ValidationError(SCENE_PICTURE_REQUIRED);
   }
+}
+
+/** Scene picture slots count only ready images and videos; audio does not fill them. */
+async function sceneHoldsPicture(
+  ownerId: string,
+  projectId: string,
+  mediaId: string | undefined,
+  media: MediaDependencies | undefined
+): Promise<boolean> {
+  if (!mediaId || !media?.repository) return false;
+  const asset = await media.repository.get(ownerId, projectId, mediaId);
+  return isReadyPictureAsset(asset);
+}
+
+async function assertScenePictureMediaId(
+  ownerId: string,
+  projectId: string,
+  mediaId: string | undefined,
+  media: MediaDependencies | undefined
+): Promise<void> {
+  if (!mediaId) return;
+  if (!media?.repository) throw new ValidationError(SCENE_PICTURE_REQUIRED);
+  const asset = await media.repository.get(ownerId, projectId, mediaId);
+  if (!isScenePictureAsset(asset)) throw new ValidationError(SCENE_PICTURE_REQUIRED);
 }
 
 function commandEnvelope(value: unknown, projectId: string): CommandEnvelope {
@@ -955,17 +984,20 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
             ...(project.scenes[index]?.media_id ? { media_id: project.scenes[index].media_id } : {})
           }))
         : project.scenes.length ? project.scenes : generatedScenes;
-      const scenes = currentScenes.map((scene, index) => {
+      const scenes = [];
+      for (const [index, scene] of currentScenes.entries()) {
         const mediaId = expectedMediaId(index);
+        let next = scene;
         if (mediaId && (!scene.media_id || rebuildImportedDraft || !project.scenes.length)) {
-          return { ...scene, media_id: mediaId, visual_prompt: `Selected gallery image ${index + 1}` };
-        }
-        if (rebuildImportedDraft && !mediaId) {
+          next = { ...scene, media_id: mediaId, visual_prompt: `Selected gallery image ${index + 1}` };
+        } else if (rebuildImportedDraft && !mediaId) {
           const { media_id: _drop, ...withoutMedia } = scene;
-          return { ...withoutMedia, visual_prompt: `Selected gallery image ${index + 1}` };
+          next = { ...withoutMedia, visual_prompt: `Selected gallery image ${index + 1}` };
         }
-        return scene;
-      });
+        // Partner imports may only write picture slots; audio stays out of scenes.
+        await assertScenePictureMediaId(integration.ownerId, project.id, next.media_id, options.media);
+        scenes.push(next);
+      }
       const storyboardChanged = scenes.length !== project.scenes.length || scenes.some((scene, index) => {
         const priorScene = project.scenes[index];
         return scene.media_id !== priorScene?.media_id
@@ -1017,6 +1049,9 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       if (response.headersSent) {
         console.error("external import failed after reply", error instanceof Error ? error.message : error);
         return;
+      }
+      if (error instanceof ValidationError) {
+        return response.status(422).json({ type: "validation", message: error.message });
       }
       // After a valid token, always hand back a draft URL.
       try {
@@ -1154,7 +1189,7 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       const pexels = await pexelsForOwner(options.media!, owner);
       const used = new Set<number>();
       for (const scene of [...project.scenes].sort((left, right) => left.order - right.order)) {
-        if (scene.media_id) continue;
+        if (await sceneHoldsPicture(owner, projectId, scene.media_id, options.media)) continue;
         const hits = await pexels.search(scene.visual_prompt?.trim() || scene.caption.trim() || project.brief.purpose);
         const selected = hits.find((hit) => !used.has(hit.id));
         if (!selected) continue;
@@ -2091,8 +2126,9 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       }> = [];
       const orientation = pexelsOrientation(project.brief.architecture);
       // Sequential on purpose: uniqueness across scenes depends on prior picks.
+      // "Has media" means a ready picture; an audio take does not fill the slot.
       for (const scene of [...project.scenes].sort((a, b) => a.order - b.order)) {
-        if (scene.media_id) {
+        if (await sceneHoldsPicture(ownerId, request.params.projectId, scene.media_id, options.media)) {
           results.push({ scene_id: scene.id, state: "skipped", message: "scene already has media" });
           continue;
         }
@@ -2400,8 +2436,9 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
         message?: string;
       }> = [];
       const orientation = pexelsOrientation(project.brief.architecture);
+      // Picture slots only: audio media_id does not count as filled.
       for (const scene of [...project.scenes].sort((a, b) => a.order - b.order)) {
-        if (scene.media_id) {
+        if (await sceneHoldsPicture(ownerId, request.params.projectId, scene.media_id, options.media)) {
           results.push({ scene_id: scene.id, state: "skipped", message: "scene already has media" });
           continue;
         }
