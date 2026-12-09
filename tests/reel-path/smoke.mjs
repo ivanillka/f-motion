@@ -231,8 +231,8 @@ try {
   await check("sources: markup keeps chips, the toggle, and stays in-app", async () => {
     const source = await readFile(new URL("../../apps/web/src/main.tsx", import.meta.url), "utf8");
     assert.match(source, /className="media-sources-strip" aria-label="Media sources"/);
-    // Invite-only 403 also hides the strip, so chips never appear for a locked studio.
-    assert.match(source, /const sourcesStrip = inApp && !accountDisabled \?/);
+    // Invite-only 403 and create flow v2 both hide the strip (v2 uses the connectors row).
+    assert.match(source, /const sourcesStrip = inApp && !accountDisabled && !createFlowV2 \?/);
     assert.match(source, /\{sourceChips\.map\(\(chip\) => \(/);
     assert.match(source, /data-state=\{chip\.state\}/);
     assert.match(source, /className=\{`media-source-chip tone-\$\{sourceChipTone\(chip\.state\)\}`\}/);

@@ -10,12 +10,38 @@ import {
   PexelsRequestError,
   PostgresMediaRepository,
   PrivateObjectStore,
+  isPictureMediaType,
+  isReadyPictureAsset,
+  isScenePictureAsset,
   pexelsQueriesForBrief,
   pexelsOrientation,
   rankPexelsResults,
   resolveSceneStockIntent,
   sceneStockIntent
 } from "../dist/media-storage.js";
+
+test("scene picture helpers accept image and video and refuse audio", () => {
+  assert.equal(isPictureMediaType("image/jpeg"), true);
+  assert.equal(isPictureMediaType("video/mp4"), true);
+  assert.equal(isPictureMediaType("audio/wav"), false);
+  assert.equal(isPictureMediaType(""), false);
+  assert.equal(isReadyPictureAsset({
+    id: "a", ownerId: "o", projectId: "p", quarantineObjectKey: "q",
+    state: "ready", declaredType: "audio/wav", detected: { type: "audio/wav", bytes: 1 }
+  }), false);
+  assert.equal(isReadyPictureAsset({
+    id: "a", ownerId: "o", projectId: "p", quarantineObjectKey: "q",
+    state: "ready", declaredType: "image/jpeg", detected: { type: "image/jpeg", bytes: 1 }
+  }), true);
+  assert.equal(isScenePictureAsset({
+    id: "a", ownerId: "o", projectId: "p", quarantineObjectKey: "q",
+    state: "admitted", declaredType: "image/jpeg"
+  }), true);
+  assert.equal(isScenePictureAsset({
+    id: "a", ownerId: "o", projectId: "p", quarantineObjectKey: "q",
+    state: "ready", declaredType: "audio/mpeg", detected: { type: "audio/mpeg", bytes: 2 }
+  }), false);
+});
 
 /** Fake pool that answers only the queries `completeAdmission` issues. */
 function createFakePool(initialState) {

@@ -4405,7 +4405,9 @@ export function App() {
 
   // One slim chip row in the header: each source keeps its state word and the
   // turn-photos-into-motion toggle keeps its reason, so every screen leads with its task.
-  const sourcesStrip = inApp && !accountDisabled ? (
+  // Create flow v2 already owns Sources in the connectors row, so the old strip
+  // and motion gate stay off while that flag is on (keys live in Settings).
+  const sourcesStrip = inApp && !accountDisabled && !createFlowV2 ? (
     <aside className="media-sources-strip" aria-label="Media sources">
       <div className="media-sources-chips">
         {sourceChips.map((chip) => (

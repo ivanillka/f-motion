@@ -962,7 +962,9 @@ test("scene lifecycle media_id values must be owner-scoped and ready", async () 
       id: "ready-asset",
       ownerId: "authenticated-user",
       projectId: project.id,
-      state: "ready"
+      state: "ready",
+      declaredType: "image/jpeg",
+      detected: { type: "image/jpeg", bytes: 12 }
     });
     const ready = await fetch(`${origin}/api/projects/${project.id}/commands`, {
       method: "POST",
@@ -979,18 +981,69 @@ test("scene lifecycle media_id values must be owner-scoped and ready", async () 
     const afterReady = await ready.json();
     assert.equal(afterReady.scenes[0].media_id, "ready-asset");
 
+    assets.set(`authenticated-user:${project.id}:ready-video`, {
+      id: "ready-video",
+      ownerId: "authenticated-user",
+      projectId: project.id,
+      state: "ready",
+      declaredType: "video/mp4",
+      detected: { type: "video/mp4", bytes: 40, duration_ms: 1200 }
+    });
+    const readyVideo = await fetch(`${origin}/api/projects/${project.id}/commands`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        command_id: "attach-ready-video",
+        base_revision: afterReady.revision,
+        client_timestamp: "",
+        kind: "update_scene",
+        payload: { scene: { ...afterReady.scenes[0], media_id: "ready-video" } }
+      })
+    });
+    assert.equal(readyVideo.status, 200);
+    const afterVideo = await readyVideo.json();
+    assert.equal(afterVideo.scenes[0].media_id, "ready-video");
+
+    assets.set(`authenticated-user:${project.id}:ready-audio`, {
+      id: "ready-audio",
+      ownerId: "authenticated-user",
+      projectId: project.id,
+      state: "ready",
+      declaredType: "audio/wav",
+      detected: { type: "audio/wav", bytes: 80, duration_ms: 900 }
+    });
+    const audioAttach = await fetch(`${origin}/api/projects/${project.id}/commands`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        command_id: "attach-audio",
+        base_revision: afterVideo.revision,
+        client_timestamp: "",
+        kind: "update_scene",
+        payload: { scene: { ...afterVideo.scenes[0], media_id: "ready-audio" } }
+      })
+    });
+    assert.equal(audioAttach.status, 422);
+    const audioBody = await audioAttach.json();
+    assert.equal(audioBody.type, "validation");
+    assert.equal(audioBody.message, "A scene picture must be an image or a video.");
+    const stillVideo = await (await fetch(`${origin}/api/projects/${project.id}`)).json();
+    assert.equal(stillVideo.project.scenes[0].media_id, "ready-video");
+
     assets.set(`authenticated-user:${project.id}:ready-second`, {
       id: "ready-second",
       ownerId: "authenticated-user",
       projectId: project.id,
-      state: "ready"
+      state: "ready",
+      declaredType: "image/png",
+      detected: { type: "image/png", bytes: 18 }
     });
     const added = await fetch(`${origin}/api/projects/${project.id}/commands`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         command_id: "add-ready",
-        base_revision: afterReady.revision,
+        base_revision: afterVideo.revision,
         client_timestamp: "",
         kind: "add_scene",
         payload: {
@@ -1007,7 +1060,32 @@ test("scene lifecycle media_id values must be owner-scoped and ready", async () 
     });
     assert.equal(added.status, 200);
     const afterAdd = await added.json();
-    assert.deepEqual(afterAdd.scenes.map(({ media_id }) => media_id), ["ready-asset", "ready-second"]);
+    assert.deepEqual(afterAdd.scenes.map(({ media_id }) => media_id), ["ready-video", "ready-second"]);
+
+    const addAudio = await fetch(`${origin}/api/projects/${project.id}/commands`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        command_id: "add-audio",
+        base_revision: afterAdd.revision,
+        client_timestamp: "",
+        kind: "add_scene",
+        payload: {
+          at: 2,
+          scene: {
+            ...scene,
+            id: "audio-scene",
+            order: 8,
+            visual_prompt: "should not attach audio",
+            media_id: "ready-audio"
+          }
+        }
+      })
+    });
+    assert.equal(addAudio.status, 422);
+    assert.equal((await addAudio.json()).message, "A scene picture must be an image or a video.");
+    const afterAddAudio = await (await fetch(`${origin}/api/projects/${project.id}`)).json();
+    assert.equal(afterAddAudio.project.scenes.length, 2);
 
     const replaceMissing = await fetch(`${origin}/api/projects/${project.id}/commands`, {
       method: "POST",
@@ -1028,6 +1106,275 @@ test("scene lifecycle media_id values must be owner-scoped and ready", async () 
       })
     });
     assert.equal(replaceMissing.status, 422);
+
+    const replaceAudio = await fetch(`${origin}/api/projects/${project.id}/commands`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        command_id: "replace-audio",
+        base_revision: afterAdd.revision,
+        client_timestamp: "",
+        kind: "replace_storyboard",
+        payload: {
+          scenes: [{
+            ...afterAdd.scenes[0],
+            order: 0,
+            media_id: "ready-audio"
+          }]
+        }
+      })
+    });
+    assert.equal(replaceAudio.status, 422);
+    assert.equal((await replaceAudio.json()).message, "A scene picture must be an image or a video.");
+    const afterReplaceAudio = await (await fetch(`${origin}/api/projects/${project.id}`)).json();
+    assert.deepEqual(afterReplaceAudio.project.scenes.map(({ media_id }) => media_id), ["ready-video", "ready-second"]);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("a project that already holds audio in a scene still loads on read", async () => {
+  const projects = new ProjectService();
+  const created = await projects.create("authenticated-user", { purpose: "Legacy audio scene" });
+  const selected = await projects.command("authenticated-user", {
+    command_id: "select",
+    project_id: created.id,
+    base_revision: 0,
+    client_timestamp: "",
+    kind: "select_concept",
+    payload: { concept_id: "direct" }
+  });
+  const withAudio = await projects.command("authenticated-user", {
+    command_id: "plant-audio",
+    project_id: created.id,
+    base_revision: selected.revision,
+    client_timestamp: "",
+    kind: "update_scene",
+    payload: { scene: { ...selected.scenes[0], media_id: "legacy-audio-wav" } }
+  });
+  assert.equal(withAudio.scenes[0].media_id, "legacy-audio-wav");
+  const server = createServer(createTestApp({ projects }));
+  const origin = await listen(server);
+  try {
+    const response = await fetch(`${origin}/api/projects/${created.id}`);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.project.scenes[0].media_id, "legacy-audio-wav");
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("pexels storyboard offers scenes holding audio and skips ready pictures", async () => {
+  const projects = new ProjectService();
+  const assets = new Map();
+  const copies = [];
+  const hits = [
+    {
+      id: 201,
+      creator: "A",
+      attributionUrl: "https://www.pexels.com/video/201",
+      previewUrl: "https://images.pexels.com/videos/201/preview.jpg",
+      sourceUrl: "https://provider.example/a.mp4",
+      contentType: "video/mp4"
+    },
+    {
+      id: 202,
+      creator: "B",
+      attributionUrl: "https://www.pexels.com/video/202",
+      previewUrl: "https://images.pexels.com/videos/202/preview.jpg",
+      sourceUrl: "https://provider.example/b.mp4",
+      contentType: "video/mp4"
+    }
+  ];
+  const created = await projects.create("authenticated-user", { purpose: "Fill around audio" });
+  const selected = await projects.command("authenticated-user", {
+    command_id: "select",
+    project_id: created.id,
+    base_revision: 0,
+    client_timestamp: "",
+    kind: "select_concept",
+    payload: { concept_id: "direct" }
+  });
+  assets.set(`authenticated-user:${created.id}:picture-still`, {
+    id: "picture-still",
+    ownerId: "authenticated-user",
+    projectId: created.id,
+    state: "ready",
+    declaredType: "image/jpeg",
+    detected: { type: "image/jpeg", bytes: 20 }
+  });
+  assets.set(`authenticated-user:${created.id}:voice-take`, {
+    id: "voice-take",
+    ownerId: "authenticated-user",
+    projectId: created.id,
+    state: "ready",
+    declaredType: "audio/wav",
+    detected: { type: "audio/wav", bytes: 40, duration_ms: 800 }
+  });
+  // Domain plant: HTTP guard blocks audio writes, but legacy rows still exist.
+  const { media_id: _dropMedia, ...base } = selected.scenes[0];
+  await projects.command("authenticated-user", {
+    command_id: "seed-mix",
+    project_id: created.id,
+    base_revision: selected.revision,
+    client_timestamp: "",
+    kind: "replace_storyboard",
+    payload: {
+      scenes: [
+        { ...base, id: "s-picture", order: 0, visual_prompt: "red lighthouse on rocky coast", media_id: "picture-still" },
+        { ...base, id: "s-audio", order: 1, visual_prompt: "fishing boat in morning fog", media_id: "voice-take" },
+        { ...base, id: "s-empty", order: 2, visual_prompt: "calm harbor at dusk" }
+      ]
+    }
+  });
+  const server = createServer(createTestApp({
+    projects,
+    media: {
+      repository: {
+        async get(ownerId, projectId, id) {
+          return assets.get(`${ownerId}:${projectId}:${id}`);
+        }
+      },
+      store: {},
+      pexels: {
+        async search() {
+          return hits;
+        },
+        async copy(_ownerId, _projectId, selectedHit) {
+          copies.push(selectedHit.id);
+          return { id: `asset-${selectedHit.id}`, state: "inspecting", declaredType: "video/mp4" };
+        }
+      }
+    }
+  }));
+  const origin = await listen(server);
+  try {
+    const response = await fetch(
+      `${origin}/api/projects/${created.id}/media/pexels/storyboard`,
+      { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }
+    );
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.results.map(({ scene_id, state, message, asset }) => ({
+      scene_id,
+      state,
+      message,
+      asset_id: asset?.id
+    })), [
+      { scene_id: "s-picture", state: "skipped", message: "scene already has media", asset_id: undefined },
+      { scene_id: "s-audio", state: "matched", message: undefined, asset_id: "asset-201" },
+      { scene_id: "s-empty", state: "matched", message: undefined, asset_id: "asset-202" }
+    ]);
+    assert.deepEqual(copies, [201, 202]);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("civitai storyboard offers scenes holding audio and skips ready pictures", async () => {
+  const projects = new ProjectService();
+  const assets = new Map();
+  const copies = [];
+  const images = [301, 302].map((id) => ({
+    id,
+    creator: "Fixture Creator",
+    attributionUrl: `https://civitai.com/images/${id}`,
+    postId: id,
+    postUrl: `https://civitai.com/posts/${id}`,
+    previewUrl: `https://image.civitai.com/x/u/original=true/thumb-${id}.jpeg`,
+    sourceUrl: `https://image.civitai.com/x/u/original=true/still-${id}.jpeg`,
+    contentType: "image/jpeg",
+    mediaType: "image",
+    width: 1080,
+    height: 1920,
+    nsfwLevel: "None",
+    browsingLevel: 1
+  }));
+  const created = await projects.create("authenticated-user", { purpose: "Civitai fill around audio" });
+  const selected = await projects.command("authenticated-user", {
+    command_id: "select",
+    project_id: created.id,
+    base_revision: 0,
+    client_timestamp: "",
+    kind: "select_concept",
+    payload: { concept_id: "direct" }
+  });
+  assets.set(`authenticated-user:${created.id}:picture-still`, {
+    id: "picture-still",
+    ownerId: "authenticated-user",
+    projectId: created.id,
+    state: "ready",
+    declaredType: "image/jpeg",
+    detected: { type: "image/jpeg", bytes: 20 }
+  });
+  assets.set(`authenticated-user:${created.id}:voice-take`, {
+    id: "voice-take",
+    ownerId: "authenticated-user",
+    projectId: created.id,
+    state: "ready",
+    declaredType: "audio/wav",
+    detected: { type: "audio/wav", bytes: 40, duration_ms: 800 }
+  });
+  const { media_id: _dropMedia, ...base } = selected.scenes[0];
+  await projects.command("authenticated-user", {
+    command_id: "seed-mix",
+    project_id: created.id,
+    base_revision: selected.revision,
+    client_timestamp: "",
+    kind: "replace_storyboard",
+    payload: {
+      scenes: [
+        { ...base, id: "s-picture", order: 0, visual_prompt: "red lighthouse on rocky coast", media_id: "picture-still" },
+        { ...base, id: "s-audio", order: 1, visual_prompt: "fishing boat in morning fog", media_id: "voice-take" },
+        { ...base, id: "s-empty", order: 2, visual_prompt: "calm harbor at dusk" }
+      ]
+    }
+  });
+  const server = createServer(createTestApp({
+    projects,
+    media: {
+      repository: {
+        async get(ownerId, projectId, id) {
+          return assets.get(`${ownerId}:${projectId}:${id}`);
+        }
+      },
+      store: {},
+      civitai: {
+        async search() {
+          return { results: images };
+        },
+        async copy(_ownerId, _projectId, picked) {
+          copies.push(picked.id);
+          return {
+            id: `civitai-asset-${copies.length}`,
+            state: "inspecting",
+            declaredType: "image/jpeg",
+            detected: { type: "image/jpeg", bytes: 12 }
+          };
+        }
+      }
+    }
+  }));
+  const origin = await listen(server);
+  try {
+    const response = await fetch(
+      `${origin}/api/projects/${created.id}/media/civitai/storyboard`,
+      { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }
+    );
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.results.map(({ scene_id, state, message, asset }) => ({
+      scene_id,
+      state,
+      message,
+      asset_id: asset?.id
+    })), [
+      { scene_id: "s-picture", state: "skipped", message: "scene already has media", asset_id: undefined },
+      { scene_id: "s-audio", state: "matched", message: undefined, asset_id: "civitai-asset-1" },
+      { scene_id: "s-empty", state: "matched", message: undefined, asset_id: "civitai-asset-2" }
+    ]);
+    assert.equal(copies.length, 2);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }

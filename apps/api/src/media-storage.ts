@@ -18,6 +18,24 @@ import {
 import type { Pool } from "pg";
 
 export const allowedMediaTypes = new Set(["video/mp4", "image/jpeg", "image/png", "image/webp"]);
+
+/** True when a MIME type can fill a scene picture slot (image or video). */
+export function isPictureMediaType(type: string | undefined | null): boolean {
+  if (!type) return false;
+  return type.startsWith("image/") || type.startsWith("video/");
+}
+
+/** Ready asset whose declared or detected type is a scene picture. */
+export function isReadyPictureAsset(asset: StoredMedia | undefined | null): boolean {
+  if (!asset || asset.state !== "ready") return false;
+  return isPictureMediaType(asset.detected?.type ?? asset.declaredType);
+}
+
+/** Any stored asset whose type is a picture, including admitted partner reserves. */
+export function isScenePictureAsset(asset: StoredMedia | undefined | null): boolean {
+  if (!asset) return false;
+  return isPictureMediaType(asset.detected?.type ?? asset.declaredType);
+}
 export const allowedAudioTypes = new Set(["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"]);
 export const maximumMediaBytes = 100_000_000;
 

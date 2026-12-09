@@ -107,6 +107,7 @@ test("required recovery, accessibility, and preview language is present", async 
   assert.match(source, /New create flow \(preview\)/);
   assert.match(source, /CreateFlowV2Brief/);
   assert.match(source, /!createFlowV2 && <section className="create-brief">/);
+  assert.match(source, /const sourcesStrip = inApp && !accountDisabled && !createFlowV2 \?/);
   assert.match(source, /This account is not enabled for this studio/);
   assert.match(source, /ATTACH_NOT_PICTURE/);
   assert.match(source, /pictureMediaForFill/);
