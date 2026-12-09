@@ -1,0 +1,148 @@
+/** Opt-in second create flow: ?flow=v2 or Settings localStorage switch. */
+
+export const CREATE_FLOW_V2_STORAGE_KEY = "fengine-create-flow-v2";
+
+export function readCreateFlowV2Preference(storage: Pick<Storage, "getItem"> | null | undefined = typeof localStorage !== "undefined" ? localStorage : null): boolean {
+  try {
+    return storage?.getItem(CREATE_FLOW_V2_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writeCreateFlowV2Preference(
+  on: boolean,
+  storage: Pick<Storage, "setItem" | "removeItem"> | null | undefined = typeof localStorage !== "undefined" ? localStorage : null
+): void {
+  try {
+    if (!storage) return;
+    if (on) storage.setItem(CREATE_FLOW_V2_STORAGE_KEY, "1");
+    else storage.removeItem(CREATE_FLOW_V2_STORAGE_KEY);
+  } catch {
+    /* ignore quota */
+  }
+}
+
+export function createFlowV2FromSearch(search: string): boolean {
+  try {
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    return params.get("flow") === "v2";
+  } catch {
+    return false;
+  }
+}
+
+/** True when URL asks for v2 or the Settings switch is on. */
+export function isCreateFlowV2Enabled(input: {
+  search?: string;
+  storage?: Pick<Storage, "getItem"> | null;
+}): boolean {
+  if (createFlowV2FromSearch(input.search ?? (typeof location !== "undefined" ? location.search : ""))) {
+    return true;
+  }
+  return readCreateFlowV2Preference(input.storage);
+}
+
+/** Motion control on the v2 scene drawer. */
+export type V2MotionChoice = "auto" | "gentle" | "bold";
+
+/**
+ * Map Auto / Gentle / Bold to existing engine motion values.
+ * Auto keeps the current gentle 1.00 to 1.06 zoom.
+ * Gentle maps to existing gentle. Bold maps to strong.
+ */
+export function mapV2Motion(choice: V2MotionChoice): {
+  motion: "zoom";
+  motion_strength: "gentle" | "strong";
+} {
+  if (choice === "bold") {
+    return { motion: "zoom", motion_strength: "strong" };
+  }
+  return { motion: "zoom", motion_strength: "gentle" };
+}
+
+export function v2MotionFromBrief(brief: {
+  motion_strength?: string | null;
+}): V2MotionChoice {
+  if (brief.motion_strength === "strong") return "bold";
+  if (brief.motion_strength === "gentle") return "gentle";
+  return "auto";
+}
+
+export type V2PresetId = "warm15" | "quick9" | "last";
+
+export interface V2Preset {
+  id: V2PresetId;
+  label: string;
+  sceneCount: number;
+  durationSec: number;
+  styleHint: string;
+}
+
+export const V2_PRESETS: readonly V2Preset[] = [
+  { id: "warm15", label: "5 photos / 15s / warm", sceneCount: 5, durationSec: 15, styleHint: "warm and calm" },
+  { id: "quick9", label: "3 photos / 9s / quick", sceneCount: 3, durationSec: 9, styleHint: "quick and clear" },
+  { id: "last", label: "My last style", sceneCount: 5, durationSec: 15, styleHint: "as last time" }
+];
+
+export type ReelStylePreset = "clean" | "editorial" | "bold";
+
+/** Maps reel style presets onto existing brand_mark_size values. */
+export function applyReelStylePreset(preset: ReelStylePreset): {
+  brand_mark: true;
+  brand_mark_size: "compact" | "standard";
+} {
+  if (preset === "bold" || preset === "editorial") {
+    return { brand_mark: true, brand_mark_size: "standard" };
+  }
+  return { brand_mark: true, brand_mark_size: "compact" };
+}
+
+/** Keep owner spelling; only rewrite captions that match a generated set. */
+export function applyCaptionSet(
+  scenes: ReadonlyArray<{ id: string; caption: string }>,
+  nextCaptions: readonly string[],
+  generatedBefore: ReadonlyArray<string>
+): Array<{ id: string; caption: string }> {
+  const generated = new Set(generatedBefore.map((text) => text.trim().toLocaleLowerCase()));
+  return scenes.map((scene, index) => {
+    const current = scene.caption.trim();
+    const wasGenerated = !current || generated.has(current.toLocaleLowerCase());
+    if (!wasGenerated) return { id: scene.id, caption: scene.caption };
+    const next = nextCaptions[index]?.trim();
+    if (!next) return { id: scene.id, caption: scene.caption };
+    return { id: scene.id, caption: next };
+  });
+}
+
+const CAPTION_SET_ROLES: readonly (readonly string[])[] = [
+  ["looking closer", "the turn that matters", "finding the rhythm", "what happens next", "where it lands"],
+  ["a quiet start", "the beat shifts", "hold this look", "one more beat", "share it now"],
+  ["soft open", "lean in", "the reveal", "linger here", "ask them"]
+];
+
+function roleCaption(role: string): string {
+  const words = role.trim().split(/\s+/u).filter(Boolean).slice(0, 6);
+  if (!words.length) return "";
+  const head = words[0]!;
+  const phrase = `${head[0]!.toLocaleUpperCase()}${head.slice(1)}${words.length > 1 ? ` ${words.slice(1).join(" ")}` : ""}`;
+  return `${phrase}.`;
+}
+
+/** Three caption sets offered when the brief yields fewer captions than scenes. */
+export function generateCaptionSets(sceneCount: number): Array<{ id: string; label: string; captions: string[] }> {
+  return CAPTION_SET_ROLES.map((roles, index) => ({
+    id: `set-${index + 1}`,
+    label: `Captions ${index + 1}`,
+    captions: Array.from({ length: sceneCount }, (_, sceneIndex) =>
+      roleCaption(roles[sceneIndex % roles.length] ?? "looking closer"))
+  }));
+}
+
+/** Purpose line that steers architecture toward the chosen preset. */
+export function purposeWithPreset(line: string, preset: V2Preset): string {
+  const base = line.trim() || "a short reel";
+  // Engine maps durationSeconds 15→4 scenes, 30→5, else 6. Prefer scene count.
+  const planSeconds = preset.sceneCount >= 5 ? 30 : preset.sceneCount >= 4 ? 15 : 9;
+  return `${base}. ${preset.styleHint}, about ${planSeconds} seconds, ${preset.sceneCount} scenes.`.slice(0, 2000);
+}

@@ -225,9 +225,13 @@ test("direct, story, and rhythm concepts produce observably different multi-scen
   assert.deepEqual(plans.map((scenes) => scenes.reduce((sum, scene) => sum + scene.duration_ms, 0)), [15_000, 30_000, 45_000]);
   assert.notDeepEqual(plans[0].map(({ caption }) => caption), plans[1].map(({ caption }) => caption));
   assert.notDeepEqual(plans[1].map(({ visual_prompt }) => visual_prompt), plans[2].map(({ visual_prompt }) => visual_prompt));
-  assert.match(plans[0][0].caption, /launch/i);
-  assert.match(plans[1][0].caption, /launch/i);
-  assert.match(plans[2][0].caption, /launch/i);
+  for (const scenes of plans) {
+    for (const { caption } of scenes) {
+      assert.doesNotMatch(caption, /:/u, caption);
+      assert.ok(caption.trim().split(/\s+/u).length <= 6, caption);
+      assert.match(caption, /[.!?]$/u, caption);
+    }
+  }
 });
 test("select_concept seeds a multi-scene plan when the project is empty", () => {
   const empty = { ...snapshot, scenes: [] };
@@ -1014,8 +1018,10 @@ test("a short brief fills every scene with distinct story-role captions", () => 
   const captions = scenes.map(({ caption }) => caption);
   assert.ok(captions.every((caption) => caption.trim().length > 0), captions.join(" | "));
   assert.equal(new Set(captions.map((caption) => caption.toLocaleLowerCase())).size, captions.length);
-  assert.match(captions[0], /dating firs time/i);
   for (const caption of captions) {
+    assert.doesNotMatch(caption, /dating firs time/i, caption);
+    assert.doesNotMatch(caption, /:/u, caption);
+    assert.ok(caption.trim().split(/\s+/u).length <= 6, caption);
     assert.ok(caption.length <= 120, caption);
     assert.match(caption, /[.!?]$/u, caption);
     assert.equal(caption.includes("\u2014"), false, caption);

@@ -347,7 +347,7 @@ function shotMsForLine(line: string): number {
 
 /**
  * Short narrative beats used when a brief yields fewer captions than scenes.
- * Combined with the topic so every card gets a distinct plain sentence.
+ * Prefer the role alone so cards do not repeat the title or glue with a colon.
  */
 const STORY_CAPTION_ROLES = [
   "looking closer",
@@ -358,26 +358,23 @@ const STORY_CAPTION_ROLES = [
   "the moment that stays"
 ] as const;
 
-/** One plain sentence from the topic plus a story role; keeps the owner's spelling. */
+const ROLE_CAPTION_MAX_WORDS = 6;
+
+/** Sentence-case role caption, at most six words, never the project title. */
 function captionFromStoryRole(topic: string, role: string, seen: Set<string>): string {
-  const subject = stripOverlayNoise(topic)
-    .replace(/^(?:please\s+)?(?:make|create|build)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:short\s+|quick\s+|simple\s+)?(?:reel|video|clip|story|slideshow)\b\s*(?:about|of|on|from|for)?\s*/iu, "")
+  const subjectKey = stripOverlayNoise(topic)
     .replace(/[.!?]+$/u, "")
-    .trim();
-  if (!subject) return "";
-  const candidates = [
-    `${subject}: ${role}`,
-    `${role} in ${subject}`,
-    role
-  ];
-  for (const candidate of candidates) {
-    const caption = subjectCaption(candidate);
-    const key = caption.replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
-    if (!caption || seen.has(key) || isGenericCta(caption)) continue;
-    seen.add(key);
-    return caption;
-  }
-  return "";
+    .trim()
+    .toLocaleLowerCase();
+  const words = stripOverlayNoise(role).replace(/[.!?]+$/u, "").trim().split(/\s+/u).filter(Boolean)
+    .slice(0, ROLE_CAPTION_MAX_WORDS);
+  if (!words.length) return "";
+  const phrase = `${words[0]![0]!.toLocaleUpperCase()}${words[0]!.slice(1)}${words.length > 1 ? ` ${words.slice(1).join(" ")}` : ""}`;
+  const caption = `${phrase}.`;
+  const key = phrase.toLocaleLowerCase();
+  if (!key || key === subjectKey || seen.has(key) || isGenericCta(caption)) return "";
+  seen.add(key);
+  return caption;
 }
 
 function fillCaptions(brief: string, source: StoryboardSource, sceneCount: number, cta: string): string[] {
@@ -416,24 +413,21 @@ function fillCaptions(brief: string, source: StoryboardSource, sceneCount: numbe
   for (const part of titleParts) push(part, titleParts.length === 1);
   if (!unique.length && narrative) push(narrative, true);
   const topic = narrative || brief.trim();
+  const titleKey = stripOverlayNoise(brief).replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
+  // Drop any unique line that is only the project title so cards stay distinct.
+  const withoutTitle = unique.filter((caption) => {
+    const key = caption.replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
+    return key !== titleKey;
+  });
   const captions: string[] = [];
   let roleSlot = 0;
   for (let order = 0; order < bodyCount; order += 1) {
-    const written = unique[order] ?? "";
+    const written = withoutTitle[order] ?? "";
     if (written) {
       captions.push(written);
       continue;
     }
-    // A short brief still fills every scene: topic first, then story roles.
-    if (!captions.some(Boolean) && topic && !isPhotoPlaceholderBrief(brief)) {
-      const first = subjectCaption(topic);
-      const key = first.replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
-      if (first && !seen.has(key)) {
-        seen.add(key);
-        captions.push(first);
-        continue;
-      }
-    }
+    // Short briefs fill remaining scenes from story roles alone, never the title.
     const role = STORY_CAPTION_ROLES[roleSlot % STORY_CAPTION_ROLES.length] ?? "what happens next";
     roleSlot += 1;
     captions.push(isPhotoPlaceholderBrief(brief) ? "" : captionFromStoryRole(topic, role, seen));
