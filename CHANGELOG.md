@@ -8,6 +8,7 @@ studio under **Settings → What’s new**. Product version lives in root
 
 ### Studio
 
+- Create opens the new flow by default; the classic screen stays reachable with ?flow=v1 for one release.
 - Create flow v2 hides the old header media sources strip and motion gate; connection prompts stay in Settings, and the connectors Sources row is the only source UI while the flag is on. The API refuses to write audio into a scene picture slot with a typed validation error, partner import uses the same rule, and stock fill treats audio as unfilled so those scenes can be matched again. Existing projects that already hold audio still load. Ship together with Pages, the API, and the VPS in one release.
 - Picture slots refuse audio: fill and attach only take image or video media, reserved voice and soundtrack ids stay out of scenes, a non-picture scene shows state text instead of a blank tile, and the My photos count only counts pictures. Role captions stay short and distinct without colon glue or repeating the title. A 403 invite-only account shows **This account is not enabled for this studio** and hides Create. Ship together with Pages, the API, and the VPS in one release.
 - Opt-in **New create flow (preview)** (`?flow=v2` or Settings): one drop zone, preset chips, Sources from a connectors registry, one-line Send, preview-first filmstrip with one-tap scene actions, Caption/Motion/Length drawer, Reel style, and Export. Today's Create screen stays the default and keeps its markup. Ship together with Pages, the API, and the VPS in one release.

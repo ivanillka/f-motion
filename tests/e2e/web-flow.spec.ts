@@ -354,6 +354,18 @@ function textLineBands(bands: Array<[number, number]>): Array<[number, number]> 
 }
 
 async function signIn(page: import("@playwright/test").Page) {
+  // Existing classic Create tests stay on the classic screen; the default
+  // second-flow case signs in without this classic preference.
+  await page.addInitScript(() => {
+    try { localStorage.setItem("fengine-create-flow-v2", "0"); } catch { /* ignore */ }
+  });
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Email me a magic link" }).click();
+  await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
+}
+
+/** Sign in with empty create-flow preference so the second flow is the default. */
+async function signInDefaultCreate(page: import("@playwright/test").Page) {
   await page.addInitScript(() => {
     try { localStorage.removeItem("fengine-create-flow-v2"); } catch { /* ignore */ }
   });
@@ -2669,7 +2681,11 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
 test("classic create keeps the media sources strip in the header", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);
+  await page.goto("/app/?flow=v1");
+  await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
   await page.getByRole("button", { name: "Create new video" }).click();
+  await expect(page.locator("section.create-brief")).toBeVisible();
+  await expect(page.locator('[data-create-flow="v2"]')).toHaveCount(0);
   const strip = page.locator("aside.media-sources-strip");
   await expect(strip).toBeVisible();
   await expect(strip).toHaveAttribute("aria-label", "Media sources");
@@ -2679,10 +2695,25 @@ test("classic create keeps the media sources strip in the header", async ({ page
   await expect(strip.getByText("Turn photos into motion")).toBeVisible();
 });
 
+test("default create opens the second flow without a query", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInDefaultCreate(page);
+  await page.getByRole("button", { name: "Create new video" }).click();
+  await expect(page.locator('[data-create-flow="v2"]')).toBeVisible();
+  await expect(page.locator("aside.media-sources-strip")).toHaveCount(0);
+  await expect(page.getByText("Add your key", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("New options", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Turn photos into motion", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Connect FAL to use this", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Sources" })).toBeVisible();
+  await expect(page.locator('section.create-brief:not([data-create-flow="v2"])')).toHaveCount(0);
+  await expect(page.getByText("Frame")).toHaveCount(0);
+});
+
 test("create flow v2 hides the old media sources strip and key prompts", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => {
-    try { localStorage.setItem("fengine-create-flow-v2", "1"); } catch { /* ignore */ }
+    try { localStorage.removeItem("fengine-create-flow-v2"); } catch { /* ignore */ }
   });
   await page.goto("/app/?flow=v2");
   await page.getByRole("button", { name: "Email me a magic link" }).click();
@@ -2700,7 +2731,7 @@ test("create flow v2 hides the old media sources strip and key prompts", async (
 test("create flow v2: one photo, one line, preview and one-tap actions", async ({ page }) => {
   await mockE2eStorageWithStill(page);
   await page.addInitScript(() => {
-    try { localStorage.setItem("fengine-create-flow-v2", "1"); } catch { /* ignore */ }
+    try { localStorage.removeItem("fengine-create-flow-v2"); } catch { /* ignore */ }
   });
   await page.goto("/app/?flow=v2");
   await page.getByRole("button", { name: "Email me a magic link" }).click();
