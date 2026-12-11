@@ -30,6 +30,7 @@ interface StudioScene {
   duration_ms: number;
   media_id?: string;
   audio_level?: number;
+  overlay_look?: string;
 }
 
 async function projectScenes(page: Page): Promise<StudioScene[]> {
@@ -354,6 +355,18 @@ function textLineBands(bands: Array<[number, number]>): Array<[number, number]> 
 }
 
 async function signIn(page: import("@playwright/test").Page) {
+  // Existing classic Create tests stay on the classic screen; the default
+  // second-flow case signs in without this classic preference.
+  await page.addInitScript(() => {
+    try { localStorage.setItem("fengine-create-flow-v2", "0"); } catch { /* ignore */ }
+  });
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Email me a magic link" }).click();
+  await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
+}
+
+/** Sign in with empty create-flow preference so the second flow is the default. */
+async function signInDefaultCreate(page: import("@playwright/test").Page) {
   await page.addInitScript(() => {
     try { localStorage.removeItem("fengine-create-flow-v2"); } catch { /* ignore */ }
   });
@@ -688,11 +701,15 @@ test("studio options drive the same gentle motion, whole picture, and quiet mark
   await page.route("https://e2e-storage.invalid/**", (route) =>
     route.fulfill({ status: 200, body: "" }));
   await signIn(page);
+  await page.goto("/app/?flow=v1");
+  await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await briefWithOwnStill(page, "A calm launch teaser for a small team");
   await createStoryboard(page);
   // The brief upload already lands on scene 1, which is what the preview shows.
   await expect(page.getByRole("status").filter({ hasText: /Storyboard ready|Media attached|Licensed media|Every scene has media/ })).toBeVisible();
+  // Scene motion and whole-picture live on the Style tab (the default panel).
+  await page.getByRole("tab", { name: "Style" }).click();
   await page.getByLabel("Scene 1 motion").selectOption("zoom");
   await expect(page.getByRole("status").filter({ hasText: "All changes saved" })).toBeVisible();
 
@@ -733,13 +750,17 @@ test("studio options drive the same gentle motion, whole picture, and quiet mark
   expect(mark.opacity).toBeCloseTo(0.45, 2);
 
   // Whole picture swaps the cover crop for a contained picture over a fill.
-  await page.getByLabel("Show the whole picture").click();
-  await expect.poll(() => firstSceneFit(page)).toBe("contain");
+  await page.getByRole("tab", { name: "Style" }).click();
+  const wholePicture = page.getByLabel("Show the whole picture");
+  await wholePicture.click();
+  await expect(wholePicture).toBeChecked();
+  await expect.poll(() => firstSceneFit(page), { timeout: 20_000 }).toBe("contain");
   await expect(page.locator(".preview .preview-fit-picture img")).toHaveCSS("object-fit", "contain");
   await expect(page.locator(".preview .preview-fit-backdrop img")).toHaveCSS("object-fit", "cover");
 
-  await page.getByLabel("Show the whole picture").click();
-  await expect.poll(() => firstSceneFit(page)).toBe("cover");
+  await wholePicture.click();
+  await expect(wholePicture).not.toBeChecked();
+  await expect.poll(() => firstSceneFit(page), { timeout: 20_000 }).toBe("cover");
   await expect(page.locator(".preview .preview-fit-picture")).toHaveCount(0);
 });
 
@@ -2554,9 +2575,19 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockE2eStorageWithStill(page);
   await signIn(page);
+  await page.goto("/app/?flow=v1");
+  await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
   await page.getByRole("button", { name: "Create new video" }).click();
   await briefWithOwnStill(page, "A calm launch teaser for a small team");
   await createStoryboard(page);
+
+  // Pin scene 1 and freeze the playhead so Overlay look edits land on the
+  // scene this test measures, instead of whatever the live cut has reached.
+  await page.getByRole("button", { name: "Edit scene 1" }).click();
+  if (await page.getByRole("button", { name: "Pause preview" }).count()) {
+    await page.getByRole("button", { name: "Pause preview" }).click();
+  }
+  await expect(page.getByRole("button", { name: "Edit scene 1" })).toHaveAttribute("aria-pressed", "true");
 
   // A caption long enough to wrap at the safe width on any stage.
   await page.getByRole("tab", { name: "Text" }).click();
@@ -2578,16 +2609,21 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   const looks = page.getByRole("group", { name: "Overlay look" });
   // The tile turns its pressed state on only when the saved scene carries the
   // look, so this waits for the patch instead of for the status line.
-  const chooseLook = async (name: string) => {
+  const chooseLook = async (name: string, look: string) => {
     const tile = looks.getByRole("button", { name, exact: true });
     await tile.click();
     await expect(tile).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(async () => {
+      const scenes = await projectScenes(page);
+      return scenes[0]?.overlay_look ?? "";
+    }, { timeout: 20_000 }).toBe(look);
+    await expect(page.locator(`.caption-burn.look-${look}`)).toBeVisible();
   };
   // A storyboard can pick any look from the brief, so start from the caption.
-  await chooseLook("Caption");
+  await chooseLook("Caption", "caption");
 
   // The caption look: 26 of 720, square plate, 6% inset a side, 140 off the floor.
-  const wide = await stageType(page, ".caption-burn .overlay-caption");
+  const wide = await stageType(page, ".caption-burn.look-caption .overlay-caption");
   expect(wide.fontSize / wide.stageWidth).toBeCloseTo(26 / 720, 3);
   expect(wide.align).toBe("center");
   expect(wide.radius).toBe("0px");
@@ -2602,7 +2638,7 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   // A phone stage keeps the same numbers: the type shrinks with the frame
   // instead of getting clipped, and the plate stays square.
   await page.setViewportSize({ width: 390, height: 844 });
-  const phone = await stageType(page, ".caption-burn .overlay-caption");
+  const phone = await stageType(page, ".caption-burn.look-caption .overlay-caption");
   expect(phone.fontSize / phone.stageWidth).toBeCloseTo(26 / 720, 3);
   expect(phone.textLeft).toBeGreaterThanOrEqual(playRes(phone, 44) - 0.5);
   expect(phone.textRight).toBeGreaterThanOrEqual(playRes(phone, 44) - 0.5);
@@ -2619,8 +2655,8 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
 
   // The spoken look: headline face at 68 of 720 with no plate, centered, and
   // 80 a side, so the line breaks where libass breaks it.
-  await chooseLook("Spoken");
-  const spoken = await stageType(page, ".caption-burn .overlay-caption");
+  await chooseLook("Spoken", "spoken");
+  const spoken = await stageType(page, ".caption-burn.look-spoken .overlay-caption");
   expect(spoken.fontSize / spoken.stageWidth).toBeCloseTo(68 / 720, 3);
   expect(spoken.pill).toBe("rgba(0, 0, 0, 0)");
   expect(spoken.pad).toBe(0);
@@ -2632,7 +2668,7 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   await page.screenshot({ path: testInfo.outputPath("spoken-1440.png") });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const spokenPhone = await stageType(page, ".caption-burn .overlay-caption");
+  const spokenPhone = await stageType(page, ".caption-burn.look-spoken .overlay-caption");
   expect(spokenPhone.fontSize / spokenPhone.stageWidth).toBeCloseTo(68 / 720, 3);
   expect(spokenPhone.textLeft).toBeGreaterThanOrEqual(playRes(spokenPhone, 80) - 0.5);
   expect(spokenPhone.textRight).toBeGreaterThanOrEqual(playRes(spokenPhone, 80) - 0.5);
@@ -2643,23 +2679,19 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   // face is BorderStyle 1), inside the same inset, and a scene with no caption
   // sits where an \an5 dialogue anchored on 560 does.
   await page.setViewportSize({ width: 1440, height: 900 });
-  if (await page.getByRole("button", { name: "Pause preview" }).count()) {
-    await page.getByRole("button", { name: "Pause preview" }).click({ force: true });
-  }
-  await chooseLook("Title");
-  await expect(page.locator(".caption-burn .overlay-title")).toBeVisible({ timeout: 20_000 });
-  const title = await stageType(page, ".caption-burn .overlay-title");
+  await chooseLook("Title", "title");
+  const title = await stageType(page, ".caption-burn.look-title .overlay-title");
   expect(title.fontSize / title.stageWidth).toBeCloseTo(78 / 720, 3);
   expect(title.pill).toBe("rgba(0, 0, 0, 0)");
   expect(title.textLeft).toBeGreaterThanOrEqual(playRes(title, 44) - 0.5);
   expect(title.textRight).toBeGreaterThanOrEqual(playRes(title, 44) - 0.5);
   expect(title.top).toBeCloseTo(playRes(title, 560), 0);
-  expect(await page.locator(".caption-burn .overlay-title").evaluate((node) => getComputedStyle(node).textTransform))
+  expect(await page.locator(".caption-burn.look-title .overlay-title").evaluate((node) => getComputedStyle(node).textTransform))
     .toBe("uppercase");
   await page.screenshot({ path: testInfo.outputPath("title-1440.png") });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const titlePhone = await stageType(page, ".caption-burn .overlay-title");
+  const titlePhone = await stageType(page, ".caption-burn.look-title .overlay-title");
   expect(titlePhone.fontSize / titlePhone.stageWidth).toBeCloseTo(78 / 720, 3);
   expect(titlePhone.textLeft).toBeGreaterThanOrEqual(playRes(titlePhone, 44) - 0.5);
   await page.locator(".preview").first().scrollIntoViewIfNeeded();
@@ -2669,7 +2701,11 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
 test("classic create keeps the media sources strip in the header", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);
+  await page.goto("/app/?flow=v1");
+  await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
   await page.getByRole("button", { name: "Create new video" }).click();
+  await expect(page.locator("section.create-brief")).toBeVisible();
+  await expect(page.locator('[data-create-flow="v2"]')).toHaveCount(0);
   const strip = page.locator("aside.media-sources-strip");
   await expect(strip).toBeVisible();
   await expect(strip).toHaveAttribute("aria-label", "Media sources");
@@ -2679,10 +2715,25 @@ test("classic create keeps the media sources strip in the header", async ({ page
   await expect(strip.getByText("Turn photos into motion")).toBeVisible();
 });
 
+test("default create opens the second flow without a query", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInDefaultCreate(page);
+  await page.getByRole("button", { name: "Create new video" }).click();
+  await expect(page.locator('[data-create-flow="v2"]')).toBeVisible();
+  await expect(page.locator("aside.media-sources-strip")).toHaveCount(0);
+  await expect(page.getByText("Add your key", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("New options", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Turn photos into motion", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Connect FAL to use this", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Sources" })).toBeVisible();
+  await expect(page.locator('section.create-brief:not([data-create-flow="v2"])')).toHaveCount(0);
+  await expect(page.getByText("Frame")).toHaveCount(0);
+});
+
 test("create flow v2 hides the old media sources strip and key prompts", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => {
-    try { localStorage.setItem("fengine-create-flow-v2", "1"); } catch { /* ignore */ }
+    try { localStorage.removeItem("fengine-create-flow-v2"); } catch { /* ignore */ }
   });
   await page.goto("/app/?flow=v2");
   await page.getByRole("button", { name: "Email me a magic link" }).click();
@@ -2700,7 +2751,7 @@ test("create flow v2 hides the old media sources strip and key prompts", async (
 test("create flow v2: one photo, one line, preview and one-tap actions", async ({ page }) => {
   await mockE2eStorageWithStill(page);
   await page.addInitScript(() => {
-    try { localStorage.setItem("fengine-create-flow-v2", "1"); } catch { /* ignore */ }
+    try { localStorage.removeItem("fengine-create-flow-v2"); } catch { /* ignore */ }
   });
   await page.goto("/app/?flow=v2");
   await page.getByRole("button", { name: "Email me a magic link" }).click();

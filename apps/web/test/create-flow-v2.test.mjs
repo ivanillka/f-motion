@@ -4,6 +4,7 @@ import {
   V2_PRESETS,
   applyCaptionSet,
   applyReelStylePreset,
+  classicFlowFromSearch,
   createFlowV2FromSearch,
   generateCaptionSets,
   isCreateFlowV2Enabled,
@@ -13,22 +14,38 @@ import {
 } from "../src/create-flow-v2-flag.ts";
 
 describe("create flow v2 flag and helpers", () => {
-  it("reads ?flow=v2 and the Settings switch", () => {
+  it("defaults to the second flow unless classic is forced", () => {
     assert.equal(createFlowV2FromSearch("?flow=v2"), true);
     assert.equal(createFlowV2FromSearch("?flow=v1"), false);
+    assert.equal(classicFlowFromSearch("?flow=v1"), true);
+    assert.equal(classicFlowFromSearch("flow=v1"), true);
+    assert.equal(classicFlowFromSearch("?other=1"), false);
+    assert.equal(classicFlowFromSearch(""), false);
     const store = new Map();
     const storage = {
       getItem: (key) => (store.has(key) ? store.get(key) : null),
       setItem: (key, value) => { store.set(key, String(value)); },
       removeItem: (key) => { store.delete(key); }
     };
+    assert.equal(isCreateFlowV2Enabled({ search: "", storage }), true);
+    assert.equal(readCreateFlowV2Preference(storage), true);
+    writeCreateFlowV2Preference(false, storage);
+    assert.equal(store.get("fengine-create-flow-v2"), "0");
+    assert.equal(isCreateFlowV2Enabled({ search: "", storage }), false);
     assert.equal(readCreateFlowV2Preference(storage), false);
     writeCreateFlowV2Preference(true, storage);
-    assert.equal(readCreateFlowV2Preference(storage), true);
+    assert.equal(store.has("fengine-create-flow-v2"), false);
     assert.equal(isCreateFlowV2Enabled({ search: "", storage }), true);
-    writeCreateFlowV2Preference(false, storage);
-    assert.equal(isCreateFlowV2Enabled({ search: "", storage }), false);
+    store.set("fengine-create-flow-v2", "1");
+    assert.equal(isCreateFlowV2Enabled({ search: "", storage }), true);
+    assert.equal(isCreateFlowV2Enabled({ search: "?flow=v1", storage }), false);
     assert.equal(isCreateFlowV2Enabled({ search: "?flow=v2", storage }), true);
+    const throwing = {
+      getItem() { throw new Error("blocked"); },
+      setItem() { throw new Error("blocked"); },
+      removeItem() { throw new Error("blocked"); }
+    };
+    assert.equal(isCreateFlowV2Enabled({ search: "", storage: throwing }), true);
   });
 
   it("preset chips set scene count and duration", () => {
