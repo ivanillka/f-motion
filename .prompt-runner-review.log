@@ -1,0 +1,593 @@
+Query: Review PR for prompt 318 (F-Motion: the create intake e2e test fails in 
+CI without a product change) in repo f-motion on branch 
+fix/e2e-draft-intake-flake.
+Prompt acceptance criteria are in this file: 
+/home/ivanillka/Documents/IvanOS/90-Operations/Cline prompt 318 — F-Motion: the 
+create intake e2e test fails in CI without a product change.md
+The full prompt body is below.
+
+---
+Repo ivanillka/f-motion. Branch fix/e2e-draft-intake-flake from 
+advisor/133-design-contract (current tip e473124). Open a PR into 
+advisor/133-design-contract. Do not merge, do not deploy. No em dashes (U+2014) 
+anywhere: code, UI strings, tests, commit messages, PR body. No Fotium mention. 
+Never print secrets. Never touch /opt/f-motion. Never clone into 
+/home/ivanillka/Documents/f-motion (use a temp clone or ~/Projects/f-motion). No
+paid FAL or Kokoro calls.
+
+WHY
+The studio e2e test "Create new video opens a clean intake at 1440px" (and its 
+390px twin, around tests/e2e/web-flow.spec.ts line 2301 at e473124) fails in CI 
+without a product change behind it. On 24 Dec 2026 PR #102 (head 893cbc9) failed
+it twice in a row: the first run only 1440, the retry both widths. It waits 60 s
+for the draft button with text "A calm studio introduction" after clicking "Back
+to drafts" and never sees it. On the same sha the test passes in 3.6 s alone and
+the whole studio suite passes 46 of 46 in 6.0 min with CI=1 and 2 workers 
+locally. Two CI retries were burned on it today.
+
+WHAT TO DO
+1. Reproduce before fixing. Run the studio project locally with CI=1 and 2 
+workers (PLAYWRIGHT_BROWSERS_PATH may already hold chromium), and use 
+--repeat-each=5 on the two "Create new video opens a clean intake" cases to 
+shake out the race. Read the run-servers harness (tests/e2e/run-servers.mjs) to 
+see how drafts are stored and returned during e2e.
+2. Find out which of these it is, from the real code and the real list response,
+not from a guess:
+   a. The draft is saved but the drafts list the test sees is a different one: 
+list paging, ordering, or the "Show all drafts" control that the openDraftCard 
+helper already clicks elsewhere. The test asserts on the button without going 
+through that helper.
+   b. The drafts list request is still in flight or has failed when the 
+assertion starts, and the studio does not refresh the list when returning from 
+Create.
+   c. The draft title does not equal the brief text the test typed (sentence 
+case, clipping, or the title coming from another field), so the hasText filter 
+can never match.
+   d. The project exists but the storyboard save was still in flight when Back 
+to drafts ran.
+3. Fix the root cause. Prefer waiting on the real response (page.waitForResponse
+on the projects list call) or reusing openDraftCard, and if the studio itself 
+fails to refresh or paginate the drafts list after Create, fix that in apps/web 
+and say so in the PR body. Do not mask it with a longer timeout or a bigger 
+expect timeout.
+4. Keep the assertions about the clean intake (what the test checks after the 
+draft appears) intact.
+
+TESTS
+- Both "Create new video opens a clean intake" cases pass repeatedly: npx 
+playwright test -c tests/e2e/playwright.config.ts -g "Create new video opens a 
+clean intake" --repeat-each=5.
+- The full studio project passes locally with CI=1 and 2 workers.
+- No product behaviour change unless a real bug is found, and then it gets its 
+own unit or e2e assertion.
+
+DO NOT TOUCH
+Auth, billing and usage metering, credential storage, .env files, paid FAL 
+flows, Kokoro and voice code, deploy files, nginx and _headers, /opt/f-motion. 
+No Fly. Do not weaken or skip any e2e test.
+
+ACCEPTANCE CRITERIA
+- The two tests no longer depend on timing for the draft to appear.
+- The PR body states the root cause in two sentences and what changed.
+- npm run lint, npm test and npm run test:e2e:web pass, and CI check and verify 
+are green on the PR head.
+- Release note in the PR body: Pages, the API and the VPS ship together.
+
+FINISH
+Leave the edits in the working tree. Do not commit, push or open a PR. The 
+operator commits, pushes and opens the PR. Report the files changed and test 
+results when you stop.
+---
+
+Inspect the branch diff in that repo (git diff 
+origin/advisor/133-design-contract...fix/e2e-draft-intake-flake) and reply with 
+one line `VERDICT: APPROVE` or `VERDICT: REQUEST_CHANGES` followed by at most 5 
+short bullet points.
+
+────────────────────────────────────────
+☤ Hermes
+I'll start by reading the acceptance criteria file and inspecting the repo and branch diff.
+────────────────────────────────────────
+
+📖 Read Cline prompt 318 — F-Motion: the create intake e2e test fails in CI without a product change.md  0.4s
+💻 $ ls -d ~/Projects/f-motion 2>/dev/null + 1 command  0.1s
+
+────────────────────────────────────────
+Let's look at the repo in ~/Projects/f-motion. Fetch and diff.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ git status --short + 2 commands  0.2s
+
+────────────────────────────────────────
+No branch fix/e2e-draft-intake-flake locally. Fetch from origin.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ git fetch --all --prune + 1 command  1.1s
+💻 $ git log --oneline origin/advisor/133-design-contract..origin/fix/e2e-draft-intake-flake + 2 commands  0.2s
+💻 $ git diff origin/advisor/133-design-contract...origin/fix/e2e-draft-intake-flake + 4 commands  0.1s
+
+────────────────────────────────────────
+Now inspect the base code to understand product behavior: how projects list is fetched
+ when returning to drafts, whether there's a "Show all drafts" control, API path (/
+api/projects?), localStorage key "fengine-project", whether projectId exists in localStorage
+ at that point, whether the draft card has data-project-id, and whether the title
+ equals brief text.
+
+Key concerns:
+1. `page.evaluate(() => localStorage.getItem("fengine-project"))` — is the project
+ id actually stored in localStorage under that key? Need to check the frontend code
+.
+2. `waitForResponse(isDraftsProjectsListResponse)` — is the list call `GET /api/pro
+jects`? Maybe it's `/api/projects?...` with query (pathname still /api/projects, fine
+) or a different path (e.g. /api/projects/list or /api/v1/projects). Also, is the
+ list request actually fired when clicking "Back to drafts"? If the studio already
+ loaded the list before, maybe no request occurs, or it's cached, or it's fired before
+ waitForResponse registered (no, registered before click).
+3. Ordering of waitForResponse registration: registered before click, ok. But if the
+ list call happens on mount of drafts view and there might be multiple list calls
+; fine.
+4. `waitForDraftCard` uses expect.poll without timeout specified — default expect
+ timeout (probably 5s or config default). The original openDraftCard used the same
+ poll. But here the poll could time out if the list response happened before... it
+ waits with poll so fine.
+5. Does the card `.draft-open[data-project-id=...]` exist for a brand new draft? And
+ contain the brief text as title? The test now asserts `toContainText("A calm studio
+ introduction")` on the card rather than the button. Need to check what the card shows
+.
+6. Is projectId stored in localStorage key "fengine-project" actually set? Let's check
+ apps/web.
+
+Let's explore repo at the branch head. Checkout worktree of the branch head (or just
+ git show files). Let's create a temp worktree.
+∴ Thought for 2s
+────────────────────────────────────────
+
+💻 $ git worktree list + 1 command
+💻 $ git show origin/fix/e2e-draft-intake-flake:tests/e2e/web-flow.spec.ts | grep -n "fengine-project\|draft-open\|Show all drafts\|/api/projects\|openDraftCard\|waitForDraftCard\|createStoryboard\|Back to drafts\|describeVideo"  0.1s
+
+────────────────────────────────────────
+Now inspect the test around 2300-2380 in the branch version, and the product code
+ for the studio drafts list: apps/web. Let's find the drafts list component.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ git show origin/fix/e2e-draft-intake-flake:tests/e2e/web-flow.spec.ts | sed -n '2295,2370p'  0.1s
+💻 $ git grep -n "draft-open\|Show all drafts\|fengine-project" origin/fix/e2e-draft-intake-flake -- apps/web  0.1s
+
+────────────────────────────────────────
+Now the critical questions:
+
+1. When does localStorage "fengine-project" get set? At line 1365, 1454, 1751, 300
+5. After describeVideo, is the project created and saved to localStorage? Need to
+ see which path. describeVideo likely sends the brief and project created. In the
+ existing test, after describeVideo, they click Back to drafts. Let me check describe
+Video and the create flow.
+
+2. Does the drafts card contain the project title text? Check main.tsx around 459
+0-4625.
+
+3. Is the drafts list fetched via GET /api/projects when clicking Back to drafts?
+ Check code around where list is loaded (loadProjects or similar).
+
+Let's inspect.
+∴ Thought for 1s
+────────────────────────────────────────
+
+💻 $ git show origin/fix/e2e-draft-intake-flake:tests/e2e/web-flow.spec.ts | sed -n '400,475p'  0.1s
+💻 $ git show origin/fix/e2e-draft-intake-flake:apps/web/src/main.tsx | sed -n '4560,4630p'  0.1s
+
+────────────────────────────────────────
+The card shows `draftTitle(item)`. Need to know what draftTitle returns, and whether
+ the project created has title "A calm studio introduction". Also check how drafts
+ list is loaded: on step change to "drafts", is there a fetch of GET /api/projects
+? Check the loadDrafts function and where it is called on Back to drafts.
+
+Also check localStorage "fengine-project" set on project creation: line 1454, 300
+5 etc. Let's look at those contexts and the draftTitle function and loadDrafts.
+∴ Thought for 1s
+────────────────────────────────────────
+
+💻 $ git show origin/fix/e2e-draft-intake-flake:apps/web/src/main.tsx + 1 command  0.1s
+
+────────────────────────────────────────
+draftTitle = item.brief.purpose. Does brief.purpose contain "A calm studio introduction
+"? Need to check the create flow where brief purpose is set and project created. Let
+'s look at the brief flow: when user types "A calm studio introduction" and sends
+, what becomes brief.purpose? Let's inspect where brief.purpose is set (maybe derived
+ from brief text). Also check the e2e backend mock (run-servers.mjs) to see how projects
+ list returns and how brief purpose is stored.
+
+Also check `api.listProjects()` at line 952, and where it's called when returning
+ to drafts (Back to drafts handler).
+∴ Thought for 1s
+────────────────────────────────────────
+
+💻 $ sed -n '930,985p' /tmp/main318.tsx + 2 commands  0.2s
+💻 $ git show origin/fix/e2e-draft-intake-flake:tests/e2e/run-servers.mjs + 1 command  0.1s
+
+────────────────────────────────────────
+Key: the drafts list fetch happens on `step` becoming "drafts". Back to drafts at
+ line 5733 (in Create view) sets step to "drafts". So a GET /api/projects request
+ fires. Good, so waitForResponse registered before click captures it.
+
+But wait: the list call is `api.listProjects()`. What URL does that hit? Check api
+.ts: probably GET /api/projects. Good.
+
+Now the crucial checks:
+1. Is `brief.purpose` equal to exactly "A calm studio introduction"? The test types
+ that text and sends. Then describeVideo clicks choices (up to 4 steps) until story
+board heading visible. The brief purpose might be set at line 1075: `purpose: brief
+PurposeFromChat(briefDraftRef.current, pendingFiles.length, photoNotes)`. Need to
+ see what briefPurposeFromChat returns: probably the first user message text, which
+ is "A calm studio introduction". Let's check. Also the test then does `toContain
+Text("A calm studio introduction")` on the card, which uses hasText-ish containment
+, so sentence case variations could still be contained if exact text preserved. But
+ might purpose become something like "A calm studio introduction. Use stock video
+." etc. Contains is flexible.
+
+But over 5 runs, the choice selection in describeVideo is nondeterministic? Not relevant
+ to review.
+
+2. `localStorage.getItem("fengine-project")` — when is it set in the create flow?
+ line 1454: after updated project? Let's read lines 1340-1460 to see the create flow
+ and whether localStorage is set before Back to drafts can be clicked. Also line 
+3005. describeVideo returns when the Storyboard heading is visible. Does setting localStorage
+ happen in same path as creating the storyboard? Need to check.
+
+3. Is the drafts list response captured by the waitForResponse? Also potential issue
+: the waitForResponse registered for GET /api/projects with response.ok(). If request
+ fails (real cause b), waiting on it would hang, but fine.
+
+Potential issue: `page.waitForResponse(isDraftsProjectsListResponse)` predicate uses
+ response.request().method() — fine.
+
+Potential issue: the previous `openDraftCard` poll had default timeout? In the changed
+ waitForDraftCard, expect.poll has no timeout option, so uses config's expect timeout
+. Check playwright config: expect timeout probably 10_000 or 15_000. The old helper
+'s poll also had no timeout. But wait: old helper's poll clicks "Show all drafts"
+ inside the poll callback. Keep same.
+
+Potential issue: the old poll ran on any page; now after waiting for the list response
+, `waitForDraftCard` uses `.draft-open[data-project-id=...]` — card exists only in
+ grid. Fine.
+
+Big potential flaw: `const projectId = await page.evaluate(() => localStorage.getItem
+("fengine-project")); if (!projectId) throw new Error(...)`. Is fengine-project guaranteed
+ set right after describeVideo returns (Storyboard heading visible)? Let's read the
+ create flow around 1340-1460 and 2980-3010.
+
+Also check: does the storyboard save maybe set localStorage only when the draft is
+ saved after brief chat? Let's read.
+∴ Thought for 3s
+────────────────────────────────────────
+
+💻 $ sed -n '1040,1090p' /tmp/main318.tsx + 1 command  0.1s
+💻 $ sed -n '2960,3020p' /tmp/main318.tsx + 1 command  0.1s
+
+────────────────────────────────────────
+So `localStorage.setItem("fengine-project", updated.id)` is set in materializeReel
+Project, which happens during continueToStoryboard before Storyboard heading visible
+? Continue flow: materialize happens before hydrateReelEditor. describeVideo returns
+ when "Storyboard" heading visible. Is Storyboard heading visible only after hydration
+ completes (setStep editor)? Let's check hydrateReelEditor and where storyboard heading
+ is shown. But the key ordering: localStorage set in materializeReelProject which
+ happens before hydrateReelEditor; the Storyboard heading probably appears in editor
+ step, which is set in hydrateReelEditor. So by the time describeVideo returns, localStorage
+ is set. Unless the heading shows during create view too. Let's check where heading
+ "Storyboard" appears: grep.
+
+Also potential issue: `brief.purpose` = briefPurposeFromChat(briefDraftRef.current
+, ...). Does this produce "A calm studio introduction" plus more lines? The card assertion
+ uses toContainText, which should be fine. But can briefDraftRef contain just the
+ typed text? The chat may append answers? Let's check briefPurposeFromChat.
+
+Also the `getByRole("heading", { name: "Storyboard" })` might already be visible earlier
+. Let's check grep for "Storyboard</h" and hydrateReelEditor.
+
+Also possible race: does clicking "Back to drafts" (line 5733) happen in editor view
+; when clicked, step drafts triggers list fetch. But is the storyboard save still
+ in flight (option d)? Test only checks draft card, not storyboard. Fine.
+
+Also - the drafts list fetch on `step === "drafts"` — when returning to drafts, does
+ `step` transition trigger re-fetch even if step previously was "drafts"? The effect
+ deps [api, step, token]; step changes from editor/create to drafts so fires.
+
+BUT: is there a potential issue where the waitForResponse catches a GET /api/projects
+ that is fired before the click? No, registered before click.
+
+Another potential issue: after clicking Back to drafts, does "Back to drafts" button
+ at line 5733 set step drafts, but maybe another Back to drafts button elsewhere?
+ Test found the button.
+
+Now, the big review question: does this actually fix the flake? Root cause per prompt
+: previously the assertion `expect(page.getByRole("button").filter({hasText: "A calm
+ studio introduction"})).toBeVisible()` was checking any button with text — the draft
+ card button has strong with draftTitle. Wait, the draft-title is brief.purpose. H
+mm, but the card's `.draft-open` button contains the strong title. The old assertion
+ used getByRole("button") without name — filter hasText. That would match the draft
+-open button if title contains the text. So old failure: card not visible because
+ behind "Show all drafts" (more than 6 drafts in the shared owner), or the list still
+ loading/not refreshed at assertion time. Note that old assertion came after heading
+ Drafts visible, which renders before list response finishes (draftsLoading shows
+ "Loading drafts…"). So if the list hadn't loaded yet and the assertion uses default
+ 5s (config?) expect timeout, and CI slow with 2 workers maybe list response > timeout
+? Hmm, 60s mentioned in prompt though: "It waits 60 s for the draft button". Maybe
+ config expect timeout is 60s? Let's check playwright config. If expect timeout 60
+s, waiting wouldn't matter unless race with list never refreshing or "Show all drafts
+".
+
+Wait: old test could also fail if the newly created draft is not in first 6 because
+ sorting? The list returns newer first, probably. Or because the draft card is behind
+ Show all drafts (7th etc.) if list ordering oldest-first. But prompt says wait 60
+ s for the draft button, so the draft never appeared in visible page in 60s — likely
+ behind "Show all drafts" (a. hypothesis). The fix's waitForDraftCard clicks Show
+ all drafts. Good.
+
+But there's another possibility: the "Show all drafts" button only appears if filtered
+Drafts.length > 6; waitForDraftCard poll handles that.
+
+Potential flaw in the poll: inside the poll callback:
+```
+const card = ...
+const showAll = page.getByRole("button", { name: /^Show all drafts/ });
+await expect.poll(async () => {
+  await expect(page.getByRole("heading", {name: "Drafts"}))?? 
+  if (await showAll.count() > 0) await showAll.click();
+  return (await card.count()) > 0;
+}).toBe(true);
+```
+Let me see the full function on branch, sed 487-502.
+
+From diff, the poll body is unchanged from base (lines 490-497 include something at
+ first line). Let's print.
+
+Also check: does the card match require the filter? Filter buttons "All drafts"? If
+ draftFilter default maybe "in_progress"? If new draft has state progress maybe fine
+. Existing helper used elsewhere and works.
+
+Also check the PR body requirement: acceptance criteria mention PR body root cause
+, release note. But we only inspect branch diff; there's no PR body yet (Cline finished
+ with working tree? Actually branch has a commit 8a63f0e, so Ivan/Cline committed
+ & pushed). We can check if a PR exists via gh. The review should check the PR body
+ too maybe. The task says inspect branch diff. But acceptance criteria include the
+ PR body. Let's check gh pr list for head branch, and CI status.
+
+Also check no em dashes introduced, no Fotium.
+
+Also check a subtle bug: `if (!projectId) throw new Error("project id missing")` —
+ hardcoded; okay, though if localStorage wasn't set the test fails clearly. Is fengine
+-project guaranteed set? Check that hydrateReelEditor sets step editor and heading
+ Storyboard only in editor or create. Let's grep "Storyboard</h" and check.
+
+Also possible issue: `waitForResponse` timeout default 30s? Playwright default is
+ 30s for waitForResponse? It uses default timeout (30s). Fine.
+
+Potential bigger issue: the new assertion `await expect(draftCard).toContainText("
+A calm studio introduction")` — the card contains draftTitle (brief.purpose). If brief
+.purpose includes long concatenated chat lines, does it contain the exact phrase?
+ briefPurposeFromChat probably returns first line(s). Let's inspect it in apps/web
+ shared code.
+
+Let's inspect those.
+∴ Thought for 6s
+────────────────────────────────────────
+
+💻 $ git show origin/fix/e2e-draft-intake-flake:tests/e2e/web-flow.spec.ts | sed -n '474,505p' + 2 commands  0.2s
+💻 $ git show origin/fix/e2e-draft-intake-flake:tests/e2e/playwright.config.ts + 1 command  0.1s
+
+────────────────────────────────────────
+Note project list order: the e2e server files every test's projects under one owner
+, so if the list returns newest first, the new draft is first. But the original failure
+ — why did the test never see the button in 60s? Possibly because list request failed
+ or the title mismatch? Let's check briefPurposeFromChat to verify title matches.
+ Also check the e2e ProjectService listProjects ordering and whether list endpoint
+ has limit/queries.
+
+Wait — important: the new test asserts on `draftCard` `.draft-open[data-project-id
+=...]` and its text. But is the e2e server owner shared and draft list might return
+ oldest-first, so new draft is behind page; then "Show all drafts" is clicked in poll
+. Good.
+
+But note the poll's default expect timeout is 60s (config expect timeout 60_000).
+ Poll supports timeouts: expect.poll uses expect timeout by default (60s here). Fine
+.
+
+Now check briefPurposeFromChat.
+∴ Thought for 1s
+────────────────────────────────────────
+
+💻 $ git show origin/fix/e2e-draft-intake-flake:apps/web/src/api.ts | sed -n '590,635p' + 1 command  0.1s
+💻 $ git show origin/fix/e2e-draft-intake-flake:tests/e2e/run-servers.mjs | sed -n '1,60p' + 1 command  0.1s
+
+────────────────────────────────────────
+Check ProjectService.list ordering (apps/api/src/domain.ts 49 and 201). Also how ownership
+ works in e2e — does signIn use a fixed owner? If list is oldest-first and there are
+ 46 tests each creating drafts... Hmm, in e2e the shared owner accumulates many drafts
+. If list returns newest-last and pagination slices first 6, the new draft is behind
+ "Show all drafts". That matches hypothesis a. The old test's `getByRole("button").
+filter({hasText})` would fail if card not rendered (behind Show all). Yes likely root
+ cause.
+
+But wait: is the change robust? `waitForDraftCard` first checks card count; if not
+, clicks Show all drafts; if list still loading, neither card nor Show all exists
+, poll retries. Good.
+
+One concern: the root cause also may involve the drafts list request timing (hypothesis
+ b). New code waits for the response. Good.
+
+Potential problem: in `isDraftsProjectsListResponse`, the `response.ok()` check —
+ waitForResponse with predicate that never returns true if the list call fails → 
+60s? waitForResponse default timeout is test timeout? It's the action timeout? Play
+wright's waitForResponse default timeout = 30_000 (default timeout in API, not expect
+). Hmm; if list response is 403 accountDisabled, never resolves → test fails with
+ timeout rather than clear message, but that's a real product failure then. Accept
+able.
+
+Now check the diff for em dash: comment changed runs "and" etc. Check for U+2014 in
+ added lines. Also check no product code changed. Also check CI status / PR body if
+ PR exists.
+
+Let's also double-check `briefDetailLines` behavior for "A calm studio introduction
+" - the first user line is kept. Then purpose contains "A calm studio introduction
+". Good. Unless chat choices produce lines like "Stock video" that got appended...
+ The user only typed one line; choices click fills draft? Need to check nextBrief
+Choice click may add text to briefDraftRef (like appending label). If choices append
+ lines like "Show it as a reel" the brief purpose becomes "A calm studio introduction
+. <choice label>". The toContainText still passes. Old hasText also passed with partial
+. Fine.
+
+But wait: is the test's projectId from localStorage the right draft? The material
+izeReelProject sets localStorage to the new project's id. Good. But could localStorage
+ still hold a *previous* project id if describeVideo returns before materialize writes
+ it? describeVideo returns when Storyboard heading visible (h1 Storyboard at line
+ 4820), shown when step === "editor"? Need to check that h1 Storyboard is in editor
+ view. hydrateReelEditor calls setStep("editor") BEFORE any awaits (line: setStep
+("editor") first). And materializeReelProject sets localStorage before hydrateReel
+Editor is called. So localStorage is set before step editor. Good.
+
+Hmm, but wait: in continueToStoryboard, `materializeReelProject` is awaited and sets
+ localStorage; then hydrateReelEditor sets step editor. So yes.
+
+Now, does the `Back to drafts` button on line 5733 refer to create view or editor
+ view? Let's check around 5720-5740 to confirm which view. Probably create view? Actually
+ test clicks Back to drafts after describeVideo (now on Storyboard/editor screen).
+ Let's check there are two Back to drafts buttons: 5733 and 6130. What views are they
+ in?
+
+Let me check lines 5700-5740 and surrounding conditional.
+∴ Thought for 3s
+────────────────────────────────────────
+
+💻 $ sed -n '5715,5740p' /tmp/main318.tsx + 2 commands  0.1s
+💻 $ git diff origin/advisor/133-design-contract...origin/fix/e2e-draft-intake-flake | grep -nP '\x{2014}' + 2 commands  0.9s
+
+────────────────────────────────────────
+Now findings:
+
+1. Root cause confirmed: `ProjectService.list` sorts by `id.localeCompare` (UUID order
+, effectively random), so the newly created draft can sort beyond the first six (
+DRAFTS_PAGE_SIZE=6), behind "Show all drafts". The old assertion searched buttons
+ without expanding. Also the drafts list fetch on returning is async; the new wait
+ on the response fixes timing. The fix uses `.draft-open[data-project-id=...]` and
+ the Show all drafts control. Good.
+
+Wait, but the prompt said the test waits 60s on the button and never sees it. If the
+ new draft sorts randomly among drafts, with many drafts it could be behind Show all
+. Yes.
+
+But a subtlety: does the new fix work if the newly created draft is NOT behind Show
+ all but the old test would've passed? Then the flake only was the paging issue, deterministic
+ per uuid sort. Yes, uuid localeCompare random position → sometimes within first 
+6, sometimes not. And CI timing: with 2 workers and many drafts accumulated earlier
+ in run depending on order... explains flake.
+
+2. PR body: current PR #104 body says "Automated PR for vault prompt 318..." plus
+ gates. It does NOT state the root cause in two sentences, does not state what changed
+, and no release note "Pages, the API and the VPS ship together". Acceptance criteria
+ explicitly require PR body root cause in two sentences and release note. So that
+'s a failing item.
+
+3. Security/scoping: diff only touches tests/e2e/web-flow.spec.ts, no product code
+, no forbidden areas. No em dashes, no Fotium. Good.
+
+4. Assertions kept: the clean intake assertions untouched (after draft appears). Good
+.
+
+5. CI: check, test, e2e, mobile, verify all SUCCESS on head 8a63f0e. Good.
+
+6. Potential concern: `waitForResponse` uses `response.ok()` — if the request returns
+ non-ok it will hang to timeout rather than fail clearly, but not a blocker. Also
+ `isDraftsProjectsListResponse` pathname `/api/projects` — actual call is `/api/pro
+jects`, ok. Another subtlety: projectId via localStorage — verified set in material
+izeReelProject before Storyboard editor step. Fine.
+
+Hmm, wait: one more thought about "test asserts draftCard contains text". Is the assertion
+ strong enough? It verifies the card for the created projectId has the brief text
+. Good.
+
+Also potential issue: the poll in waitForDraftCard clicks Show all drafts repeatedly
+ while card count 0; if list hadn't loaded, neither exists and poll just waits; good
+. But after clicking Show all, card appears. Fine.
+
+Potential subtle bug: if the draft isn't on the first page and the filter is active
+? diffDrafts filter default maybe "all"? The filter buttons render only if drafts
+.length > 0. Existing openDraftCard helper used same, and it works in other tests
+. Fine.
+
+Also: is there a chance the waitForResponse registered captures a GET /api/projects
+ raised by something before clicking Back to drafts? Registered immediately before
+ click; only requests after registration count. Could the drafts list request happen
+ from something else (e.g., button also triggers render)? Whatever GET /api/projects
+ after click resolves likely the list. Fine.
+
+One more check: does the test run order make "Show all drafts" appear with (N) text
+ — regex /^Show all drafts/ handles. Fine.
+
+So verdict: REQUEST_CHANGES because of PR body missing root cause, what changed, and
+ release note (acceptance criteria). But is verdict based on branch diff only? The
+ instruction: "Inspect the branch diff ... reply with VERDICT". Acceptance criteria
+ file includes PR body requirements. The PR body is obviously automated generic and
+ lacks required content. Also maybe missing test evidence? The gates say npm test
+, lint, build passed, CI green.
+
+Hmm — is PR body missing root cause enough to request changes? Acceptance criteria
+ explicitly: "The PR body states the root cause in two sentences and what changed
+." and "Release note in the PR body: Pages, the API and the VPS ship together." It
+ fails both. So REQUEST_CHANGES.
+
+Another possible technical item: the commit message/title is fine. Also the prompt
+ note path in PR body contains an em dash (in the file name of the vault note: "C
+line prompt 318 — F-Motion..."). The prompt says "No em dashes (U+2014) anywhere:
+ code, UI strings, tests, commit messages, PR body." PR body contains em dash in the
+ prompt note filename! That's another violation of the explicit rule. Worth noting
+. Though it's the vault file name required to reference... still, literal rule says
+ no em dashes in PR body. Worth flagging.
+
+Let me verify em dash in PR body: "Cline prompt 318 — F-Motion" yes U+2014. Flag it
+.
+
+Also the bullets should stay ≤5, short. Let's also give a technical line that root
+ cause fix looks correct.
+
+Can also verify the actual draft list ordering cause; noted.
+
+Provide one line verdict plus bullets. In English? Ivan wrote in English. Keep English
+.
+
+Bullets:
+- Diff is test-only and correct: `.draft-open[data-project-id]` plus the Show all
+ drafts expansion matches the real list (ProjectService.list sorts by id, DRAFTS_P
+AGE_SIZE is 6, so a new draft lands on page 2 at random), and waiting on GET /api
+/projects removes the list-in-flight race. Assertions after the draft appears are
+ intact.
+- projectId from localStorage is set in materializeReelProject before the Storyboard
+ step, /api/projects is the real list path, no em dash or Fotium in the diff, no forbidden
+ files, CI check/test/e2e/mobile/verify all green on 8a63f0e.
+- PR #104 body is the generic template: no two-sentence root cause, no "what changed
+", and no release note that Pages, the API and the VPS ship together.
+- PR body also has an em dash in the vault note filename, against the no em dash rule
+ for the PR body.
+- Suggest: ask Cline or Ivan to rewrite PR #104 body with those, branch code can stay
+.
+
+That's 5 bullets. Verdict line first.
+∴ Thought for 5s
+────────────────────────────────────────
+
+────────────────────────────────────────
+☤ Hermes
+VERDICT: REQUEST_CHANGES- The code fix is sound and test-only: .draft-open[data-project-id] plus the "Show all drafts" expansion matches the real list (apps/api/src/domain.ts:49 sorts by id, DRAFTS_PAGE_SIZE is 6, so a new draft lands on page 2 at random), and waiting on GET /api/projects removes the list-in-flight race. The clean-intake assertions after the draft appears are intact.
+- Verified in the branch: localStorage fengine-project is written in materializeReelProject before the Storyboard step, /api/projects is the real list path, no product code touched, no forbidden files, no em dash or Fotium in the diff. CI on 8a63f0e is green (check, test, e2e, mobile, verify).
+- Acceptance gap: PR #104 body is the generic template. It has no two-sentence root cause, no "what changed", and no release note that Pages, the API and the VPS ship together.
+- The PR body also contains an em dash (in the vault note filename), which breaks the prompt's "no em dashes in the PR body" rule.
+- Ask Cline (or edit in the PR) to rewrite the body with root cause, change, release note and no em dash. The diff itself can stand as is.
+────────────────────────────────────────
+
+Resume this session with:
+  hermes --resume local-02c9e8d227c6b0d16ec331dae808ef7a2145b082bf3813df64fb23986c4baf6f -p f-motion
+
+Session:        local-02c9e8d227c6b0d16ec331dae808ef7a2145b082bf3813df64fb23986c4baf6f
+Duration:       52s
+Messages:       39 (1 user, 37 tool calls)
