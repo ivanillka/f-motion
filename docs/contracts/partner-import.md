@@ -198,8 +198,14 @@ When a completed 9:16 preview exists, the body includes `preview.play_url`
 Otherwise `preview` is `null` and `next_call` is the exact request that
 produces the file. A preview file is a render. This API does not invent pixels
 and does not charge a download token. The host bills that (one download, one
-token, admins free). Partner preview renders are 540×960; final export still
-requires owner authentication today.
+token, admins free). Partner preview renders are 540×960. Partner final
+renders are 1080×1920 when the API enables them (see below). Owner render
+routes are unchanged.
+
+When a completed final exists for the current revision, GET also includes a
+`final` object with the same shape as `preview` (`play_url`, `download_url`,
+`width`, `height`, `job_id`, `expires_at`, `kind: "final"`). `preview` stays
+the latest portrait preview.
 
 GET and the preview POST also include `playback`, the center player, without
 waiting for that file. See [Studio playback](#studio-playback).
@@ -226,6 +232,18 @@ Content-Type: application/json
 
 { "external_id": "cms:gallery:slug-or-id" }
 ```
+
+Optional `kind`: `"preview"` (default) or `"final"`. Omit `kind` for the same
+540×960 preview as today. Use `preview` for approval in the host UI; use
+`final` for publishing to Reels or TikTok once settings are approved.
+
+`kind` values other than `preview` or `final` return `422` validation.
+`kind: "final"` returns `403` with
+`{ "type": "forbidden", "message": "final partner renders are not enabled" }`
+unless the API was started with `FENGINE_PARTNER_FINAL_RENDER` set to `1` or
+`true`. When enabled, `kind: "final"` enqueues a 1080×1920 portrait MP4 and
+returns the same fields as preview (`job_id`, `state`, `project_id`,
+`project_url`, `playback`, and `final` when the file is ready).
 
 This does not create a project. Unknown ids return `404`. The call does not
 debit F-Motion render units.

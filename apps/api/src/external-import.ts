@@ -12,6 +12,12 @@ export interface ExternalImportConfig {
   ownerId: string;
   webOrigin: string;
   mediaOrigins: string[];
+  partnerFinalRenderEnabled: boolean;
+}
+
+function partnerFinalRenderFromEnv(env: Record<string, string | undefined>): boolean {
+  const value = env.FENGINE_PARTNER_FINAL_RENDER?.trim().toLowerCase();
+  return value === "1" || value === "true";
 }
 
 export interface ExternalDraft {
@@ -332,7 +338,13 @@ export function externalImportConfigFromEnv(
     }
     return mediaOrigin.origin;
   }) : [];
-  return { token, ownerId, webOrigin: origin.origin, mediaOrigins: [...new Set(mediaOrigins)] };
+  return {
+    token,
+    ownerId,
+    webOrigin: origin.origin,
+    mediaOrigins: [...new Set(mediaOrigins)],
+    partnerFinalRenderEnabled: partnerFinalRenderFromEnv(env)
+  };
 }
 
 /** Hosted studio lives at /app/; marketing at / forwards leftover ?project= there. */

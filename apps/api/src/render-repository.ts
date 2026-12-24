@@ -501,6 +501,18 @@ export class PostgresRenderRepository {
   }
 
   async latestPortraitPreview(ownerId: string, projectId: string): Promise<PortraitPreviewFile | undefined> {
+    return this.latestPortraitComplete(ownerId, projectId, "preview");
+  }
+
+  async latestPortraitFinal(ownerId: string, projectId: string): Promise<PortraitPreviewFile | undefined> {
+    return this.latestPortraitComplete(ownerId, projectId, "final");
+  }
+
+  private async latestPortraitComplete(
+    ownerId: string,
+    projectId: string,
+    kind: RenderKind
+  ): Promise<PortraitPreviewFile | undefined> {
     const result = await this.pool.query<{
       jobId: string;
       objectKey: string;
@@ -511,10 +523,10 @@ export class PostgresRenderRepository {
          FROM "RenderJob" j
          JOIN "RenderResult" r ON r."jobId" = j.id
         WHERE j."ownerId" = $1 AND j."projectId" = $2
-          AND j.kind = 'preview' AND j.state = 'complete'
+          AND j.kind = $3 AND j.state = 'complete'
         ORDER BY j.revision DESC
         LIMIT 12`,
-      [ownerId, projectId]
+      [ownerId, projectId, kind]
     );
     for (const row of result.rows) {
       const width = row.renderProfile?.width;
