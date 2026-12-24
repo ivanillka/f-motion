@@ -3,6 +3,30 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
+import {
+  classicFlowFromSearch,
+  isCreateFlowV2Enabled
+} from "../src/create-flow-v2-flag.ts";
+
+test("create flow defaults to v2 unless classic is forced", () => {
+  const store = new Map();
+  const storage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => { store.set(key, String(value)); },
+    removeItem: (key) => { store.delete(key); }
+  };
+  assert.equal(isCreateFlowV2Enabled({ search: "", storage }), true);
+  assert.equal(isCreateFlowV2Enabled({ search: "?flow=v2", storage }), true);
+  assert.equal(isCreateFlowV2Enabled({ search: "?flow=v1", storage }), false);
+  store.set("fengine-create-flow-v2", "0");
+  assert.equal(isCreateFlowV2Enabled({ search: "", storage }), false);
+  store.set("fengine-create-flow-v2", "1");
+  assert.equal(isCreateFlowV2Enabled({ search: "", storage }), true);
+  const throwing = { getItem() { throw new Error("blocked"); } };
+  assert.equal(isCreateFlowV2Enabled({ search: "", storage: throwing }), true);
+  assert.equal(classicFlowFromSearch("flow=v1"), true);
+  assert.equal(classicFlowFromSearch("?other=1"), false);
+});
 
 test("required recovery, accessibility, and preview language is present", async () => {
   const source = await readFile(new URL("../src/main.tsx", import.meta.url), "utf8");
@@ -104,7 +128,8 @@ test("required recovery, accessibility, and preview language is present", async 
   assert.match(source, /name="output-frame"/);
   assert.match(source, /Mix in Pexels videos, images made with AI, and diagrams/);
   assert.match(source, /createFlowV2/);
-  assert.match(source, /New create flow \(preview\)/);
+  assert.match(source, /Classic create screen/);
+  assert.doesNotMatch(source, /New create flow \(preview\)/);
   assert.match(source, /CreateFlowV2Brief/);
   assert.match(source, /!createFlowV2 && <section className="create-brief">/);
   assert.match(source, /const sourcesStrip = inApp && !accountDisabled && !createFlowV2 \?/);

@@ -5925,16 +5925,16 @@ export function App() {
         <label className="settings-toggle">
           <input
             type="checkbox"
-            checked={createFlowV2}
+            checked={!createFlowV2}
             onChange={(event) => {
-              const on = event.target.checked;
-              writeCreateFlowV2Preference(on);
-              setCreateFlowV2(on || isCreateFlowV2Enabled({ search: location.search, storage: localStorage }));
+              const classic = event.target.checked;
+              writeCreateFlowV2Preference(!classic);
+              setCreateFlowV2(isCreateFlowV2Enabled({ search: location.search, storage: localStorage }));
             }}
           />
-          New create flow (preview)
+          Classic create screen
         </label>
-        <small>Also available with ?flow=v2 on the studio URL. Off keeps today’s Create screen.</small>
+        <small>Create opens the new flow by default. Turn this on, or open the studio with ?flow=v1, for the classic screen.</small>
       </article>
       <article className="settings-card" aria-labelledby="connectors-title">
         <h2 id="connectors-title">Connectors</h2>

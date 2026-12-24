@@ -1,23 +1,31 @@
-/** Opt-in second create flow: ?flow=v2 or Settings localStorage switch. */
+/** Second create flow is the default; classic stays on ?flow=v1 or Settings. */
 
 export const CREATE_FLOW_V2_STORAGE_KEY = "fengine-create-flow-v2";
 
+/**
+ * True when the owner has not opted into the classic screen.
+ * Empty storage and an explicit "1" both mean the second flow.
+ */
 export function readCreateFlowV2Preference(storage: Pick<Storage, "getItem"> | null | undefined = typeof localStorage !== "undefined" ? localStorage : null): boolean {
   try {
-    return storage?.getItem(CREATE_FLOW_V2_STORAGE_KEY) === "1";
+    return storage?.getItem(CREATE_FLOW_V2_STORAGE_KEY) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 
+/**
+ * Persist the second-flow preference.
+ * on true clears the key (default). on false stores "0" for classic.
+ */
 export function writeCreateFlowV2Preference(
   on: boolean,
   storage: Pick<Storage, "setItem" | "removeItem"> | null | undefined = typeof localStorage !== "undefined" ? localStorage : null
 ): void {
   try {
     if (!storage) return;
-    if (on) storage.setItem(CREATE_FLOW_V2_STORAGE_KEY, "1");
-    else storage.removeItem(CREATE_FLOW_V2_STORAGE_KEY);
+    if (on) storage.removeItem(CREATE_FLOW_V2_STORAGE_KEY);
+    else storage.setItem(CREATE_FLOW_V2_STORAGE_KEY, "0");
   } catch {
     /* ignore quota */
   }
@@ -32,15 +40,36 @@ export function createFlowV2FromSearch(search: string): boolean {
   }
 }
 
-/** True when URL asks for v2 or the Settings switch is on. */
+/** True when the query asks for the classic create screen. */
+export function classicFlowFromSearch(search: string): boolean {
+  try {
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    return params.get("flow") === "v1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Second flow unless classic is forced.
+ * ?flow=v1 wins, then storage "0", else on (including empty storage, "1", throws, ?flow=v2).
+ */
 export function isCreateFlowV2Enabled(input: {
   search?: string;
   storage?: Pick<Storage, "getItem"> | null;
 }): boolean {
-  if (createFlowV2FromSearch(input.search ?? (typeof location !== "undefined" ? location.search : ""))) {
+  const search = input.search ?? (typeof location !== "undefined" ? location.search : "");
+  if (classicFlowFromSearch(search)) return false;
+  if (createFlowV2FromSearch(search)) return true;
+  const storage = input.storage === undefined
+    ? (typeof localStorage !== "undefined" ? localStorage : null)
+    : input.storage;
+  try {
+    if (storage?.getItem(CREATE_FLOW_V2_STORAGE_KEY) === "0") return false;
+  } catch {
     return true;
   }
-  return readCreateFlowV2Preference(input.storage);
+  return true;
 }
 
 /** Motion control on the v2 scene drawer. */
