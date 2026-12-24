@@ -24,3 +24,4 @@ apps/mobile/android/.gradle/
 uploads/
 .worktrees/
 .prompt-runner-agent.log
+.prompt-runner-review.log
