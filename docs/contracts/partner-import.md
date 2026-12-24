@@ -124,7 +124,8 @@ Rules:
   from the import owner plus this value. Importing the same `external_id` again
   refreshes the storyboard in place. A different `external_id` creates another
   project.
-- `media_urls` should be HTTPS on `FENGINE_IMPORT_MEDIA_ORIGINS`. Other URLs are
+- `media_urls` should be HTTPS on `FENGINE_IMPORT_MEDIA_ORIGINS`. When that
+  allowlist is unset or empty, every URL is treated as disallowed. Other URLs are
   skipped and reported in the import response. Items may be strings or
   `{ "url": "…" }`. When beats carry `media_url`, stills are ordered by beat
   first, then any remaining `media_urls` not already named, de-duplicated.

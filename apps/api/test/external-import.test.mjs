@@ -4,7 +4,9 @@ import { createServer } from "node:http";
 import { ProjectService } from "../dist/domain.js";
 import {
   externalImportConfigFromEnv,
+  externalMediaUrlAllowed,
   isExternalId,
+  mediaSkipsFromRequest,
   parseExternalDraft,
   projectIdForExternalImport
 } from "../dist/external-import.js";
@@ -29,6 +31,18 @@ async function waitFor(predicate, label = "condition") {
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
 }
+
+test("empty media origin allowlist rejects every requested URL", () => {
+  const urls = [
+    "https://media.example.com/galleries/a.jpg",
+    "https://other.example.com/b.jpg"
+  ];
+  assert.equal(externalMediaUrlAllowed(urls[0], []), false);
+  assert.deepEqual(mediaSkipsFromRequest(urls, []), [
+    { host: "media.example.com", reason: "origin_not_allowed" },
+    { host: "other.example.com", reason: "origin_not_allowed" }
+  ]);
+});
 
 test("trusted import configuration is all-or-nothing and hosted HTTPS-only", () => {
   assert.equal(externalImportConfigFromEnv({}), undefined);

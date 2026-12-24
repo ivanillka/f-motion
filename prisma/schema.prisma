@@ -141,6 +141,7 @@ model Project {
   generationJobs    GenerationJob[]
   externalId        String?
   notifyUrl         String?
+  hostImport        Json?
 
   @@unique([ownerId, id])
   @@unique([ownerId, externalId])

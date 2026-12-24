@@ -215,7 +215,7 @@ export function mediaSkipsFromRequest(
       }
       continue;
     }
-    if (allowedOrigins.length && !allowedOrigins.includes(new URL(normalized).origin)) {
+    if (!allowedOrigins.includes(new URL(normalized).origin)) {
       skipped.push({ host: new URL(normalized).host, reason: "origin_not_allowed" });
     }
   }
