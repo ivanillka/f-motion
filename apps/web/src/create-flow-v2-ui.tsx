@@ -16,6 +16,7 @@ import {
   type V2MotionChoice,
   type V2PresetId
 } from "./create-flow-v2-flag";
+import { pickFilesFromFileInput } from "./create-flow-v2-input";
 
 export function CreateFlowV2Brief(props: {
   busy: boolean;
@@ -59,9 +60,9 @@ export function CreateFlowV2Brief(props: {
           accept="image/jpeg,image/png,image/webp,video/mp4"
           multiple
           onChange={(event) => {
-            const list = event.target.files;
+            const picked = pickFilesFromFileInput(event.target.files);
             event.target.value = "";
-            if (list?.length) props.onDropFiles(list);
+            if (picked.length) props.onDropFiles(picked);
           }}
         />
       </div>

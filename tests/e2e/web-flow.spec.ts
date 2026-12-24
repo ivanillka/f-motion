@@ -2778,16 +2778,22 @@ test("create flow v2: one photo, one line, preview and one-tap actions", async (
   await expect(page.getByText("Frame")).toHaveCount(0);
   await expect(page.getByText(/Mix in Pexels/i)).toHaveCount(0);
   await page.locator("section.create-flow-v2 input[type=file]").setInputFiles("apps/worker/test/fixtures/still.jpg");
+  await expect(page.locator("section.create-flow-v2 .create-attachments-count")).toHaveText("1 photo added");
+  await expect(page.locator("section.create-flow-v2 .create-attachments-list img")).toHaveAttribute("alt", "still.jpg");
   await page.getByLabel("One line for this reel").fill("dating firs time");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("heading", { name: "Storyboard" })).toBeVisible({ timeout: 60_000 });
   await expect.poll(async () => (await projectScenes(page)).length, { timeout: 60_000 }).toBe(5);
+  await expect.poll(async () => Boolean((await projectScenes(page))[0]?.media_id), { timeout: 60_000 }).toBe(true);
   await expect(page.getByRole("button", { name: /Play preview|Pause preview/ })).toBeVisible();
   if (await page.getByRole("button", { name: "Pause preview" }).count()) {
     await page.getByRole("button", { name: "Pause preview" }).click({ force: true });
   }
   // Select an empty scene before one-tap actions.
-  await page.getByRole("button", { name: "Edit scene 2" }).click({ force: true });
+  const scene2Card = page.getByRole("button", { name: "Edit scene 2" });
+  await scene2Card.scrollIntoViewIfNeeded();
+  await scene2Card.click();
+  await expect(page.getByRole("heading", { name: "Scene 2", level: 2 })).toBeVisible({ timeout: 15_000 });
   const emptyActions = page.getByRole("group", { name: "Fill this scene" });
   await expect(emptyActions).toBeVisible({ timeout: 30_000 });
   await expect(emptyActions.getByRole("button", { name: "Add my photo" })).toBeVisible();

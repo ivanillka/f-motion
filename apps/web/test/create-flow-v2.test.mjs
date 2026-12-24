@@ -12,6 +12,7 @@ import {
   readCreateFlowV2Preference,
   writeCreateFlowV2Preference
 } from "../src/create-flow-v2-flag.ts";
+import { pickFilesFromFileInput } from "../src/create-flow-v2-input.ts";
 
 describe("create flow v2 flag and helpers", () => {
   it("defaults to the second flow unless classic is forced", () => {
@@ -93,5 +94,26 @@ describe("create flow v2 flag and helpers", () => {
     assert.equal(sets.length, 3);
     assert.equal(sets[0].captions.length, 5);
     assert.doesNotMatch(sets[0].captions.join(" "), /:/);
+  });
+
+  it("pickFilesFromFileInput keeps files when a live FileList is cleared", () => {
+    const file = new File(["pixels"], "still.jpg", { type: "image/jpeg" });
+    const backing = [file];
+    const live = {
+      get length() {
+        return backing.length;
+      },
+      item(index) {
+        return backing[index] ?? null;
+      },
+      [Symbol.iterator]() {
+        return backing[Symbol.iterator]();
+      }
+    };
+    const picked = pickFilesFromFileInput(live);
+    backing.length = 0;
+    assert.equal(live.length, 0);
+    assert.equal(picked.length, 1);
+    assert.equal(picked[0].name, "still.jpg");
   });
 });
