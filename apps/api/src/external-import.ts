@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import {
   defaultVideoArchitecture,
+  type StoryboardBeat,
   type StoryboardSource,
   type VideoArchitecture
 } from "@f-engine/reel-engine";
@@ -19,7 +20,21 @@ export interface ExternalDraft {
   architecture: VideoArchitecture;
   source: StoryboardSource;
   mediaUrls: string[];
+  mediaRequested: number;
   notifyUrl?: string;
+}
+
+export interface ExternalImportMediaSkip {
+  host: string;
+  reason: "origin_not_allowed" | "invalid_url";
+}
+
+export interface ExternalImportMediaReport {
+  requested: number;
+  accepted: number;
+  imported: number;
+  skipped: ExternalImportMediaSkip[];
+  dropped: number;
 }
 
 const ownerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -89,21 +104,122 @@ function mediaUrlItem(item: unknown): string | undefined {
   return typeof raw === "string" && raw.length <= 2_048 ? raw : undefined;
 }
 
+function normalizedMediaHref(href: string): string | undefined {
+  try {
+    const url = new URL(href);
+    if (url.protocol !== "https:" || url.username || url.password || url.hash) return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
 function mediaUrls(value: unknown): string[] {
   const items = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
   const urls: string[] = [];
   for (const item of items.slice(0, 8)) {
     const href = mediaUrlItem(item);
     if (!href) continue;
-    try {
-      const url = new URL(href);
-      if (url.protocol !== "https:" || url.username || url.password || url.hash) continue;
-      urls.push(url.href);
-    } catch {
-      // Skip one bad host URL; the rest of the draft still opens.
-    }
+    const normalized = normalizedMediaHref(href);
+    if (normalized) urls.push(normalized);
   }
   return [...new Set(urls)];
+}
+
+function mediaRequestCount(value: unknown): number {
+  const items = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
+  return items.slice(0, 8).length;
+}
+
+function beatMediaHref(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 2_048) return undefined;
+  return normalizedMediaHref(value);
+}
+
+function parseBeatEntry(item: unknown): StoryboardBeat | undefined {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return undefined;
+  const record = item as Record<string, unknown>;
+  const text = optionalText(record.text, 500);
+  if (!text) return undefined;
+  const mediaRaw = record.media_url ?? record.mediaUrl;
+  const mediaUrl = beatMediaHref(mediaRaw);
+  const atRaw = record.at_seconds ?? record.atSeconds;
+  let atSeconds: number | undefined;
+  if (typeof atRaw === "number" && Number.isFinite(atRaw) && atRaw >= 0) atSeconds = atRaw;
+  if (typeof atRaw === "string" && atRaw.trim()) {
+    const parsed = Number(atRaw.trim());
+    if (Number.isFinite(parsed) && parsed >= 0) atSeconds = parsed;
+  }
+  return {
+    text,
+    ...(mediaUrl ? { mediaUrl } : {}),
+    ...(atSeconds !== undefined ? { atSeconds } : {})
+  };
+}
+
+function parseBeats(value: unknown): StoryboardBeat[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const beats: StoryboardBeat[] = [];
+  for (const item of value.slice(0, 8)) {
+    const beat = parseBeatEntry(item);
+    if (beat) beats.push(beat);
+  }
+  return beats.length ? beats : undefined;
+}
+
+function parseLinesAsBeats(value: unknown): StoryboardBeat[] | undefined {
+  const lines = typeof value === "string"
+    ? value.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean)
+    : Array.isArray(value)
+      ? value.map((item) => (typeof item === "string" ? item.trim() : "")).filter(Boolean)
+      : [];
+  const beats = lines.slice(0, 8).map((text) => ({ text: text.slice(0, 500) }));
+  return beats.length ? beats : undefined;
+}
+
+function mediaUrlsWithBeatOrder(beats: StoryboardBeat[] | undefined, urls: string[]): string[] {
+  if (!beats?.length) return urls;
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const beat of beats) {
+    if (!beat.mediaUrl || seen.has(beat.mediaUrl)) continue;
+    seen.add(beat.mediaUrl);
+    ordered.push(beat.mediaUrl);
+  }
+  for (const url of urls) {
+    if (seen.has(url)) continue;
+    seen.add(url);
+    ordered.push(url);
+  }
+  return ordered.slice(0, 8);
+}
+
+export function mediaSkipsFromRequest(
+  value: unknown,
+  allowedOrigins: readonly string[]
+): ExternalImportMediaSkip[] {
+  const items = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
+  const skipped: ExternalImportMediaSkip[] = [];
+  for (const item of items.slice(0, 8)) {
+    const href = mediaUrlItem(item);
+    if (!href) {
+      skipped.push({ host: "(invalid)", reason: "invalid_url" });
+      continue;
+    }
+    const normalized = normalizedMediaHref(href);
+    if (!normalized) {
+      try {
+        skipped.push({ host: new URL(href).host, reason: "invalid_url" });
+      } catch {
+        skipped.push({ host: "(invalid)", reason: "invalid_url" });
+      }
+      continue;
+    }
+    if (!allowedOrigins.includes(new URL(normalized).origin)) {
+      skipped.push({ host: new URL(normalized).host, reason: "origin_not_allowed" });
+    }
+  }
+  return skipped;
 }
 
 export function parseExternalDraft(value: unknown): ExternalDraft {
@@ -124,7 +240,11 @@ export function parseExternalDraft(value: unknown): ExternalDraft {
   const architectureBody = architectureValue && typeof architectureValue === "object" && !Array.isArray(architectureValue)
     ? architectureValue as Record<string, unknown>
     : {};
-  const parsedMediaUrls = mediaUrls(field(body, "media_urls", "mediaUrls"));
+  const mediaField = field(body, "media_urls", "mediaUrls");
+  const mediaRequested = mediaRequestCount(mediaField);
+  const beatList = parseBeats(field(body, "beats", "beats"))
+    ?? parseLinesAsBeats(field(body, "lines", "lines"));
+  const parsedMediaUrls = mediaUrlsWithBeatOrder(beatList, mediaUrls(mediaField));
   const architecture: VideoArchitecture = {
     goal: enumValue(architectureBody.goal, ["story", "explain", "promote", "educate"], "promote"),
     audience: enumValue(architectureBody.audience, ["general", "social", "customers", "internal"], "social"),
@@ -154,8 +274,14 @@ export function parseExternalDraft(value: unknown): ExternalDraft {
     externalId,
     brief: { purpose, audience, tone: `${architecture.tone}, ${architecture.pace}`, frame: "reel" },
     architecture,
-    source: { ...(caption ? { caption } : {}), ...(callToAction ? { callToAction } : {}), ...(visualHint ? { visualHint } : {}) },
+    source: {
+      ...(beatList ? { beats: beatList } : {}),
+      ...(caption ? { caption } : {}),
+      ...(callToAction ? { callToAction } : {}),
+      ...(visualHint ? { visualHint } : {})
+    },
     mediaUrls: parsedMediaUrls,
+    mediaRequested,
     ...(notifyUrl ? { notifyUrl } : {})
   };
 }

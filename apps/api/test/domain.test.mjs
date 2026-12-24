@@ -1,13 +1,99 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { assertAccountActive } from "../dist/auth.js";
-import { ConflictError, MediaService, ProjectService, RenderService, copyPexelsResult } from "../dist/domain.js";
+import {
+  ConflictError,
+  MediaService,
+  PostgresProjectRepository,
+  ProjectService,
+  RenderService,
+  copyPexelsResult
+} from "../dist/domain.js";
 
 test("account-state suspended and deletion-pending are denied", () => {
   assert.doesNotThrow(() => assertAccountActive("active"));
   assert.throws(() => assertAccountActive("suspended"));
   assert.throws(() => assertAccountActive("deletion_pending"));
 });
+test("in-memory host import binding stores architecture and media", () => {
+  const service = new ProjectService();
+  const project = service.create("owner", { purpose: "Import", audience: "Team", tone: "Warm" });
+  const architecture = {
+    goal: "promote",
+    audience: "social",
+    structure: "story_arc",
+    tone: "cinematic",
+    pace: "balanced",
+    durationSeconds: 15,
+    media: "own",
+    delivery: "reel"
+  };
+  const media = {
+    requested: 1,
+    accepted: 0,
+    imported: 0,
+    skipped: [{ host: "foreign.example.com", reason: "origin_not_allowed" }],
+    dropped: 0
+  };
+  service.bindHostImport("owner", project.id, { externalId: "cms:in-memory", architecture, media });
+  assert.deepEqual(service.hostImportBinding("owner", project.id), {
+    externalId: "cms:in-memory",
+    architecture,
+    media
+  });
+});
+
+test("Postgres host import binding persists architecture and media columns", async () => {
+  const architecture = {
+    goal: "promote",
+    audience: "social",
+    structure: "story_arc",
+    tone: "cinematic",
+    pace: "balanced",
+    durationSeconds: 15,
+    media: "own",
+    delivery: "reel"
+  };
+  const media = {
+    requested: 2,
+    accepted: 1,
+    imported: 1,
+    skipped: [{ host: "foreign.example.com", reason: "origin_not_allowed" }],
+    dropped: 0
+  };
+  const calls = [];
+  const pool = {
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      if (sql.includes(`SELECT "externalId"`)) {
+        return {
+          rows: [{
+            externalId: "cms:postgres-mock",
+            notifyUrl: "https://host.example.com/notify",
+            hostImport: { architecture, media }
+          }]
+        };
+      }
+      return { rows: [], rowCount: 1 };
+    }
+  };
+  const projects = new PostgresProjectRepository(pool);
+  await projects.bindHostImport("owner", "project-id", {
+    externalId: "cms:postgres-mock",
+    notifyUrl: "https://host.example.com/notify",
+    architecture,
+    media
+  });
+  assert.match(calls[0].sql, /"hostImport"/);
+  assert.deepEqual(JSON.parse(calls[0].params[4]), { architecture, media });
+  assert.deepEqual(await projects.hostImportBinding("owner", "project-id"), {
+    externalId: "cms:postgres-mock",
+    notifyUrl: "https://host.example.com/notify",
+    architecture,
+    media
+  });
+});
+
 test("in-memory delete removes the project for that owner only", () => {
   const service = new ProjectService();
   const project = service.create("owner", { purpose: "Temp", audience: "Team", tone: "Warm" });

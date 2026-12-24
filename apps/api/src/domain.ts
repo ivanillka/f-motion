@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { CommandEnvelope, ProjectSnapshot, ProjectSummary } from "@f-engine/contracts";
 import type { Pool, PoolClient } from "pg";
+import type { VideoArchitecture } from "@f-engine/contracts";
 import { applyCommand, conceptsFor } from "@f-engine/reel-engine";
+import type { ExternalImportMediaReport } from "./external-import.js";
 
 export class ConflictError extends Error {
   constructor(readonly authoritativeSnapshot: ProjectSnapshot) { super("stale base revision"); }
@@ -16,6 +18,8 @@ export class ValidationError extends Error {}
 export interface HostImportBinding {
   externalId: string;
   notifyUrl?: string;
+  architecture?: VideoArchitecture;
+  media?: ExternalImportMediaReport;
 }
 
 export interface ProjectRepository {
@@ -94,7 +98,9 @@ export class ProjectService implements ProjectRepository {
   bindHostImport(ownerId: string, projectId: string, binding: HostImportBinding): void {
     this.#hostImports.set(`${ownerId}:${projectId}`, {
       externalId: binding.externalId,
-      ...(binding.notifyUrl ? { notifyUrl: binding.notifyUrl } : {})
+      ...(binding.notifyUrl ? { notifyUrl: binding.notifyUrl } : {}),
+      ...(binding.architecture ? { architecture: binding.architecture } : {}),
+      ...(binding.media ? { media: binding.media } : {})
     });
   }
 
@@ -219,25 +225,42 @@ export class PostgresProjectRepository implements ProjectRepository {
   }
 
   async bindHostImport(ownerId: string, projectId: string, binding: HostImportBinding): Promise<void> {
+    const hostImportPatch: Record<string, unknown> = {};
+    if (binding.architecture !== undefined) hostImportPatch.architecture = binding.architecture;
+    if (binding.media !== undefined) hostImportPatch.media = binding.media;
     await this.pool.query(
       `UPDATE "Project"
           SET "externalId" = $1,
-              "notifyUrl" = COALESCE($2, "notifyUrl")
+              "notifyUrl" = COALESCE($2, "notifyUrl"),
+              "hostImport" = COALESCE("hostImport", '{}'::jsonb) || $5::jsonb
         WHERE "ownerId" = $3 AND id = $4`,
-      [binding.externalId, binding.notifyUrl ?? null, ownerId, projectId]
+      [
+        binding.externalId,
+        binding.notifyUrl ?? null,
+        ownerId,
+        projectId,
+        JSON.stringify(hostImportPatch)
+      ]
     );
   }
 
   async hostImportBinding(ownerId: string, projectId: string): Promise<HostImportBinding | undefined> {
-    const result = await this.pool.query<{ externalId: string | null; notifyUrl: string | null }>(
-      `SELECT "externalId", "notifyUrl" FROM "Project" WHERE "ownerId" = $1 AND id = $2`,
+    const result = await this.pool.query<{
+      externalId: string | null;
+      notifyUrl: string | null;
+      hostImport: { architecture?: VideoArchitecture; media?: ExternalImportMediaReport } | null;
+    }>(
+      `SELECT "externalId", "notifyUrl", "hostImport" FROM "Project" WHERE "ownerId" = $1 AND id = $2`,
       [ownerId, projectId]
     );
     const row = result.rows[0];
     if (!row?.externalId) return undefined;
+    const stored = row.hostImport ?? {};
     return {
       externalId: row.externalId,
-      ...(row.notifyUrl ? { notifyUrl: row.notifyUrl } : {})
+      ...(row.notifyUrl ? { notifyUrl: row.notifyUrl } : {}),
+      ...(stored.architecture ? { architecture: stored.architecture } : {}),
+      ...(stored.media ? { media: stored.media } : {})
     };
   }
 

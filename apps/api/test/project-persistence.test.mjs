@@ -8,6 +8,80 @@ import { ConflictError, NotFoundError, PostgresProjectRepository, ValidationErro
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl) throw new Error("TEST_DATABASE_URL is required");
 
+const hostImportMigrations = [
+  "../../../prisma/migrations/20260726000000_initial/migration.sql",
+  "../../../prisma/migrations/20260915120000_host_render_notify/migration.sql",
+  "../../../prisma/migrations/20261224180000_project_host_import/migration.sql"
+];
+
+async function applyMigrations(pool, paths) {
+  for (const path of paths) {
+    await pool.query(await readFile(new URL(path, import.meta.url), "utf8"));
+  }
+}
+
+test("PostgreSQL host import binding persists architecture and media", async () => {
+  const schema = `host_import_${randomUUID().replaceAll("-", "_")}`;
+  const admin = new pg.Pool({ connectionString: databaseUrl });
+  await admin.query(`CREATE SCHEMA "${schema}"`);
+  const pool = new pg.Pool({
+    connectionString: databaseUrl,
+    options: `-c search_path=${schema}`
+  });
+  try {
+    await applyMigrations(pool, hostImportMigrations);
+    await pool.query(`INSERT INTO "User" (id, state) VALUES ($1, 'active')`, ["owner"]);
+
+    const projects = new PostgresProjectRepository(pool);
+    const project = await projects.create("owner", {
+      purpose: "Host import binding",
+      audience: "Teams",
+      tone: "Warm"
+    });
+    const architecture = {
+      goal: "promote",
+      audience: "social",
+      structure: "story_arc",
+      tone: "cinematic",
+      pace: "balanced",
+      durationSeconds: 15,
+      media: "own",
+      delivery: "reel"
+    };
+    const media = {
+      requested: 2,
+      accepted: 1,
+      imported: 1,
+      skipped: [{ host: "foreign.example.com", reason: "origin_not_allowed" }],
+      dropped: 0
+    };
+    await projects.bindHostImport("owner", project.id, {
+      externalId: "cms:test:binding",
+      notifyUrl: "https://host.example.com/api/notify",
+      architecture,
+      media
+    });
+    assert.deepEqual(await projects.hostImportBinding("owner", project.id), {
+      externalId: "cms:test:binding",
+      notifyUrl: "https://host.example.com/api/notify",
+      architecture,
+      media
+    });
+    await projects.bindHostImport("owner", project.id, {
+      externalId: "cms:test:binding",
+      architecture: { ...architecture, durationSeconds: 30 }
+    });
+    const merged = await projects.hostImportBinding("owner", project.id);
+    assert.equal(merged?.architecture?.durationSeconds, 30);
+    assert.deepEqual(merged?.media, media);
+    assert.equal(await projects.hostImportBinding("other", project.id), undefined);
+  } finally {
+    await pool.end();
+    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await admin.end();
+  }
+});
+
 test("PostgreSQL projects are owner-scoped, transactional, and idempotent", async () => {
   const schema = `project_test_${randomUUID().replaceAll("-", "_")}`;
   const admin = new pg.Pool({ connectionString: databaseUrl });

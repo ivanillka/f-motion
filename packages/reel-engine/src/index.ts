@@ -148,11 +148,19 @@ export interface RenderPlan {
   scenes: Array<Scene & { caption_cues: CaptionCue[] }>;
 }
 
+export interface StoryboardBeat {
+  text: string;
+  mediaUrl?: string;
+  atSeconds?: number;
+}
+
 export interface StoryboardSource {
   caption?: string;
   callToAction?: string;
   visualHint?: string;
   glance?: MediaGlanceHints;
+  /** Host-authored beats; one scene each when present. */
+  beats?: readonly StoryboardBeat[];
   /** Own photos and clips waiting for a scene; every one of them gets one. */
   ownMediaCount?: number;
   /** Short descriptions read from those photos, in the order they were added. */
@@ -249,6 +257,9 @@ function footagePrompt(
 
 /** Longest auto caption we put on screen; the schema allows 180 but cards read best short. */
 const CAPTION_MAX_CHARS = 120;
+
+const MIN_SCENE_MS = 500;
+const MAX_SCENE_MS = 15_000;
 
 /**
  * Turns a brief line into one plain sentence. Request framing ("make a short
@@ -442,6 +453,54 @@ function promptWithRole(brief: string, role: string): string {
   return `${subject.slice(0, 240 - suffix.length).trim()}${suffix}`;
 }
 
+function beatMatchesCta(beatText: string, cta: string): boolean {
+  const left = stripOverlayNoise(beatText).replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
+  const right = stripOverlayNoise(cta).replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
+  return Boolean(left && right && left === right);
+}
+
+function captionFromBeatText(text: string): string {
+  const sentence = subjectCaption(text);
+  if (sentence) return sentence;
+  const trimmed = stripOverlayNoise(text).trim();
+  if (!trimmed) return "";
+  const bounded = trimmed.length > CAPTION_MAX_CHARS
+    ? trimmed.slice(0, CAPTION_MAX_CHARS - 1).replace(/\s+\S*$/u, "").trim()
+    : trimmed;
+  return bounded ? `${bounded.replace(/[.!?]+$/u, "")}.` : "";
+}
+
+function beatGapDurationsMs(
+  beats: readonly StoryboardBeat[],
+  sceneCount: number,
+  appendCta: boolean,
+  durationSeconds: number
+): number[] {
+  const totalMs = durationSeconds * 1000;
+  const timed = beats.length > 0 && beats.every((beat) => typeof beat.atSeconds === "number" && Number.isFinite(beat.atSeconds))
+    && beats[0]!.atSeconds === 0
+    && beats.every((beat, index, list) => index === 0 || beat.atSeconds! > list[index - 1]!.atSeconds!);
+  const clampMs = (value: number) => Math.min(MAX_SCENE_MS, Math.max(MIN_SCENE_MS, value));
+  if (timed) {
+    const bodyMs: number[] = [];
+    for (let index = 0; index < beats.length; index += 1) {
+      const startMs = (beats[index]!.atSeconds ?? 0) * 1000;
+      if (index < beats.length - 1) {
+        bodyMs.push(clampMs(((beats[index + 1]!.atSeconds ?? 0) * 1000) - startMs));
+        continue;
+      }
+      const remaining = totalMs - startMs;
+      bodyMs.push(clampMs(remaining > 0 ? remaining : 3_000));
+    }
+    while (bodyMs.length < sceneCount) bodyMs.push(clampMs(Math.floor(totalMs / sceneCount)));
+    return bodyMs.slice(0, sceneCount);
+  }
+  const share = Math.max(totalMs, sceneCount * MIN_SCENE_MS);
+  const durationBase = Math.floor(share / sceneCount);
+  const durationExtra = share % sceneCount;
+  return Array.from({ length: sceneCount }, (_, order) => durationBase + (order < durationExtra ? 1 : 0));
+}
+
 function spokenScene(
   id: string,
   order: number,
@@ -472,6 +531,53 @@ export function buildStoryboardDraft(
   source: StoryboardSource = {}
 ): Scene[] {
   const cta = resolveCta(source, brief);
+  const explicitBeats = source.beats?.filter((beat) => beat.text.trim()).slice(0, 8) ?? [];
+  if (explicitBeats.length) {
+    const resolved = architecture ?? defaultVideoArchitecture;
+    const beatCaptions = explicitBeats.map((beat) => captionFromBeatText(beat.text));
+    const appendCta = Boolean(cta) && !beatMatchesCta(explicitBeats.at(-1)!.text, cta);
+    const captions = appendCta ? [...beatCaptions, cta] : beatCaptions;
+    const ownMediaCount = Math.max(0, Math.min(
+      MAX_STORYBOARD_SCENES,
+      Math.floor(source.ownMediaCount ?? 0)
+    ));
+    const sceneCount = Math.min(MAX_STORYBOARD_SCENES, Math.max(captions.length, ownMediaCount));
+    while (captions.length < sceneCount) captions.push("");
+    const architectureSceneIndexes = architectureIndexes(sceneCount);
+    const visualSubject = [source.visualHint?.trim(), isPhotoPlaceholderBrief(brief) ? "" : brief]
+      .filter(Boolean)
+      .join(" ");
+    const glance = source.glance;
+    const visualPrompts: string[] = [];
+    for (let index = 0; index < sceneCount; index += 1) {
+      const beatHint = explicitBeats[index]?.text.trim() || visualSubject;
+      if (architecture) {
+        const roleIndex = architectureSceneIndexes[index] ?? 2 + (index % 4);
+        visualPrompts.push(footagePrompt(
+          beatHint,
+          ARCHITECTURE_FOOTAGE[architecture.structure][roleIndex] ?? "cinematic scene",
+          architecture.tone,
+          glance
+        ));
+        continue;
+      }
+      visualPrompts.push(beatHint.slice(0, 240).trim() || promptWithRole(visualSubject, STORY_ROLES[index % STORY_ROLES.length] ?? "cinematic scene"));
+    }
+    const durations = beatGapDurationsMs(explicitBeats, sceneCount, appendCta, resolved.durationSeconds);
+    if (appendCta && durations.length) {
+      durations[durations.length - 1] = Math.min(
+        MAX_SCENE_MS,
+        Math.max(MIN_SCENE_MS, shotMsForLine(cta))
+      );
+    }
+    return visualPrompts.map((visual_prompt, order) => spokenScene(
+      makeId(),
+      order,
+      source.wordsOnScreen === "none" ? "" : (captions[order] ?? ""),
+      visual_prompt,
+      durations[order] ?? MIN_SCENE_MS
+    ));
+  }
   const items = checklistLines(brief);
   if (items.length >= 2) {
     const lines = (cta ? [...items, cta] : items).slice(0, 8);
@@ -1377,9 +1483,6 @@ export function validateRenderProfile(profile: RenderProfile): RenderProfile {
 
 /** Reel export frame rate. Cut planning and clip encode must share one grid. */
 export const RENDER_FPS = 30;
-
-const MIN_SCENE_MS = 500;
-const MAX_SCENE_MS = 15_000;
 
 /** Same 60–200 BPM contract the soundtrack validator enforces. */
 export function clampBpm(value: unknown): number {

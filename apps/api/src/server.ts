@@ -109,10 +109,12 @@ import {
   externalMediaUrlAllowed,
   externalProjectUrl,
   mediaIdForExternalImport,
+  mediaSkipsFromRequest,
   parseExternalDraft,
   projectIdForExternalImport,
   sanitizeExternalId,
-  type ExternalImportConfig
+  type ExternalImportConfig,
+  type ExternalImportMediaReport
 } from "./external-import.js";
 import { ApiKeyValidationError, type ApiKeyService } from "./api-keys.js";
 import { QuotaExceededError, type PostgresHostUsageService } from "./host-usage.js";
@@ -759,6 +761,18 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
     };
   }
 
+  function partnerVoiceStatusOnImport(
+    ownerId: string,
+    project: ProjectSnapshot
+  ): SpokenVoiceStatus {
+    const status = spokenVoiceStatus(project);
+    const audio = partnerSpokenAudio();
+    if (!audio) return status;
+    if (status.attached || status.ready) return narrationStatus(project);
+    void narrationRun(ownerId, project, audio).catch((error: unknown) => reportNarrationFailure(ownerId, project, error));
+    return spokenVoiceStatus(project, "preparing");
+  }
+
   async function hostDraftBody(
     ownerId: string,
     webOrigin: string,
@@ -767,7 +781,8 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
     externalId: string,
     queued = false,
     playback?: PartnerPlayback,
-    voiceStatus?: SpokenVoiceStatus
+    voiceStatus?: SpokenVoiceStatus,
+    importEcho?: { architecture?: VideoArchitecture; media?: ExternalImportMediaReport }
   ) {
     const projectUrl = externalProjectUrl(webOrigin, project.id);
     const preview = await portraitPreview(ownerId, project.id, project.revision);
@@ -780,7 +795,9 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       preview: preview ?? null,
       ...(preview ? {} : { next_call: nextCallForPreview(project.id, externalId, queued) }),
       ...(playback ? { playback } : {}),
-      ...(voiceStatus ? { voice_status: voiceStatus } : {})
+      ...(voiceStatus ? { voice_status: voiceStatus } : {}),
+      ...(importEcho?.architecture ? { architecture: importEcho.architecture } : {}),
+      ...(importEcho?.media ? { media: importEcho.media } : {})
     };
   }
 
@@ -800,6 +817,7 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       const narration = await ensurePartnerNarration(integration.ownerId, found);
       const project = narration.project;
       const playback = await partnerPlayback(integration.ownerId, project);
+      const binding = await projects.hostImportBinding(integration.ownerId, project.id);
       response.json(await hostDraftBody(
         integration.ownerId,
         integration.webOrigin,
@@ -808,7 +826,8 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
         externalId,
         false,
         playback,
-        narration.voice_status
+        narration.voice_status,
+        binding ? { architecture: binding.architecture, media: binding.media } : undefined
       ));
     } catch (error) { next(error); }
   });
@@ -897,7 +916,10 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
     if (!authenticatesExternalImport(request.header("authorization"), integration.token)) {
       return response.status(401).json({ type: "unauthorized", message: "authentication required" });
     }
-    const draft = parseExternalDraft(request.body);
+    const rawBody = request.body && typeof request.body === "object" && !Array.isArray(request.body)
+      ? request.body as Record<string, unknown>
+      : {};
+    const draft = parseExternalDraft(rawBody);
     let storedNotifyUrl: string | undefined;
     if (draft.notifyUrl) {
       if (!options.renderNotify) {
@@ -909,14 +931,28 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       }
     }
     console.error("external import received", draft.externalId);
-    const reply = async (project: { id: string; revision: number }, created: boolean, imported: number, allowed: number) => {
+    const rawMediaField = rawBody.media_urls !== undefined ? rawBody.media_urls : rawBody.mediaUrls;
+    const mediaSkipped = mediaSkipsFromRequest(rawMediaField, integration.mediaOrigins);
+    let mediaReport: ExternalImportMediaReport | undefined;
+    const reply = async (
+      project: ProjectSnapshot,
+      created: boolean,
+      imported: number,
+      allowed: number,
+      echo?: ExternalImportMediaReport
+    ) => {
       console.error("external import accepted", draft.externalId, `${imported}/${allowed}`);
+      const report = echo ?? mediaReport;
       response.status(created ? 201 : 200).json(await hostDraftBody(
         integration.ownerId,
         integration.webOrigin,
         project,
         created,
-        draft.externalId
+        draft.externalId,
+        false,
+        undefined,
+        partnerVoiceStatusOnImport(integration.ownerId, project),
+        { architecture: draft.architecture, ...(report ? { media: report } : {}) }
       ));
     };
     try {
@@ -924,11 +960,6 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       const projectId = bound?.id ?? projectIdForExternalImport(integration.ownerId, draft.externalId);
       const prior = bound ?? await projects.get(integration.ownerId, projectId);
       let project = prior ?? await projects.create(integration.ownerId, draft.brief, projectId);
-      await projects.bindHostImport(integration.ownerId, project.id, {
-        externalId: draft.externalId,
-        ...(storedNotifyUrl ? { notifyUrl: storedNotifyUrl } : {})
-      });
-      const generatedScenes = buildStoryboardDraft(draft.brief.purpose, randomUUID, draft.architecture, draft.source);
       const allowedMediaUrls = draft.mediaUrls.filter((url) => externalMediaUrlAllowed(url, integration.mediaOrigins));
       if (allowedMediaUrls.length !== draft.mediaUrls.length) {
         const skippedHosts = [...new Set(draft.mediaUrls
@@ -943,6 +974,22 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
           skippedHosts.join(",") || "(none)"
         );
       }
+      const storySource = {
+        ...draft.source,
+        ownMediaCount: allowedMediaUrls.length
+      };
+      const generatedScenes = buildStoryboardDraft(draft.brief.purpose, randomUUID, draft.architecture, storySource);
+      mediaReport = {
+        requested: draft.mediaRequested,
+        accepted: allowedMediaUrls.length,
+        imported: 0,
+        skipped: mediaSkipped,
+        dropped: Math.max(0, allowedMediaUrls.length - generatedScenes.length)
+      };
+      await projects.bindHostImport(integration.ownerId, project.id, {
+        externalId: draft.externalId,
+        ...(storedNotifyUrl ? { notifyUrl: storedNotifyUrl } : {})
+      });
       const importedMediaIds: string[] = [];
       if (allowedMediaUrls.length && options.media) {
         const media = options.media;
@@ -1018,7 +1065,18 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
           console.error("external import storyboard skipped", error instanceof Error ? error.message : error);
         }
       }
-      await reply(project, !prior, importedMediaIds.length, allowedMediaUrls.length);
+      mediaReport = {
+        ...mediaReport,
+        imported: importedMediaIds.length,
+        dropped: Math.max(0, allowedMediaUrls.length - scenes.length)
+      };
+      await projects.bindHostImport(integration.ownerId, project.id, {
+        externalId: draft.externalId,
+        ...(storedNotifyUrl ? { notifyUrl: storedNotifyUrl } : {}),
+        architecture: draft.architecture,
+        media: mediaReport
+      });
+      await reply(project, !prior, importedMediaIds.length, allowedMediaUrls.length, mediaReport);
       if (allowedMediaUrls.length && importedMediaIds.length && options.media) {
         const media = options.media;
         void mapLimit(allowedMediaUrls, 2, async (url) => {
@@ -1060,7 +1118,13 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
         const prior = bound ?? await projects.get(integration.ownerId, projectId);
         const project = prior ?? await projects.create(integration.ownerId, draft.brief, projectId);
         console.error("external import salvaged", draft.externalId, error instanceof Error ? error.message : error);
-        await reply(project, !prior, 0, 0);
+        await reply(project, !prior, 0, 0, {
+          requested: draft.mediaRequested,
+          accepted: 0,
+          imported: 0,
+          skipped: mediaSkipped,
+          dropped: 0
+        });
       } catch (salvageError) {
         console.error("external import salvage failed", salvageError instanceof Error ? salvageError.message : salvageError);
         next(salvageError);

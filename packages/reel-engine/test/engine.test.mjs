@@ -636,6 +636,53 @@ test("a planned reel does not add a closing question until the brief has one", (
   assert.equal(asked.at(-1).overlay_place, "center");
   assert.equal(asked.reduce((sum, scene) => sum + scene.duration_ms, 0), 15_000);
 });
+test("explicit import beats drive scenes, timing, still count, and leave caption split unchanged", () => {
+  let id = 0;
+  const architecture = {
+    goal: "promote", audience: "social", structure: "story_arc", tone: "cinematic",
+    pace: "balanced", durationSeconds: 30, media: "own"
+  };
+  const three = buildStoryboardDraft("Beat title", () => `beat-${++id}`, architecture, {
+    beats: [
+      { text: "First authored beat." },
+      { text: "Second authored beat." },
+      { text: "Third authored beat." }
+    ],
+    callToAction: "Open the gallery."
+  });
+  assert.equal(three.length, 4);
+  assert.equal(three[0].caption, "First authored beat.");
+  assert.equal(three[1].caption, "Second authored beat.");
+  assert.equal(three[2].caption, "Third authored beat.");
+  assert.equal(three[3].caption, "See Beat title.");
+  id = 0;
+  const timed = buildStoryboardDraft("Timed beats", () => `time-${++id}`, architecture, {
+    beats: [
+      { text: "Start.", atSeconds: 0 },
+      { text: "Middle.", atSeconds: 5 },
+      { text: "End.", atSeconds: 10 }
+    ]
+  });
+  assert.equal(timed.length, 3);
+  assert.equal(timed[0].duration_ms, 5_000);
+  assert.equal(timed[1].duration_ms, 5_000);
+  assert.equal(timed[2].duration_ms, 15_000);
+  id = 0;
+  const stills = buildStoryboardDraft("Eight stills", () => `own-${++id}`, architecture, {
+    beats: [{ text: "One beat only." }],
+    ownMediaCount: 8
+  });
+  assert.equal(stills.length, 8);
+  id = 0;
+  const captionPath = buildStoryboardDraft("Portrait campaign", () => `cap-${++id}`, {
+    goal: "promote", audience: "social", structure: "story_arc", tone: "cinematic", pace: "balanced", durationSeconds: 15, media: "stock"
+  }, {
+    caption: "A quiet portrait story unfolds. Small details reveal the setting.",
+    callToAction: "Open the full gallery."
+  });
+  assert.equal(captionPath.length, 4);
+  assert.equal(captionPath[0].caption, "A quiet portrait story unfolds.");
+});
 test("a checklist is one shot per line, not equal slides", () => {
   let id = 0;
   const lines = "- Hi there friend\n- This is a much longer checklist line about the safe zone and the voice";
