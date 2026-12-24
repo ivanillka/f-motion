@@ -11,7 +11,7 @@ SELECT
   date_trunc('week', f.first_at)::date AS first_week,
   (
     date_trunc('week', f.first_at)::date < date_trunc('week', l."createdAt")::date
-  ) AS returning
+  ) AS is_returning
 FROM "UsageLedger" l
 INNER JOIN (
   SELECT "ownerId", MIN("createdAt") AS first_at
@@ -26,7 +26,7 @@ WITH activity AS (
   SELECT
     week_start,
     COUNT(DISTINCT owner_id)::integer AS active_users,
-    COUNT(DISTINCT owner_id) FILTER (WHERE returning)::integer AS returning_users,
+    COUNT(DISTINCT owner_id) FILTER (WHERE is_returning)::integer AS returning_users,
     COALESCE(SUM(finals), 0)::integer AS reels,
     COALESCE(SUM(previews), 0)::integer AS previews
   FROM fmotion_report.weekly_user_usage
