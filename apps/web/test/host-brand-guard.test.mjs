@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 
-const BRAND = new RegExp(String.fromCharCode(102, 111, 116, 105, 117, 109), "i");
+const BRAND = /fotium/i;
 
 test("apps/web/src user-facing sources do not name a specific host brand", async () => {
   const src = new URL("../src/", import.meta.url);

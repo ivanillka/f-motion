@@ -111,7 +111,7 @@ spacing:
 
 ## Brand & Style
 
-The design system is engineered for **Motion Studio**, a high-performance AI video creation environment. The brand personality is "The Invisible Assistant" - powerful, precise, and unobtrusive, allowing the user's creative content to remain the focal point.
+The design system is engineered for **Motion Studio**, a high-performance AI video creation environment. The brand personality is "The Invisible Assistant" — powerful, precise, and unobtrusive, allowing the user's creative content to remain the focal point.
 
 The aesthetic follows a **Modern Corporate/Studio** direction with a heavy emphasis on **Dark-First Minimalism**. It prioritizes workspace utility over decorative flair. The interface utilizes deep charcoal surfaces to reduce eye strain during long editing sessions, accented by high-contrast functional elements that guide the user through the AI-assisted workflow. The goal is to evoke a sense of professional mastery and technological sophistication.
 

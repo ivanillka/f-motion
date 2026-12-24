@@ -207,7 +207,7 @@ test("a JWT from the extra hosted issuer is accepted", async () => {
       audience: "f-engine-reference",
       jwksUrl: new URL("https://issuer.example/missing-jwks"),
       extra: [{
-        issuer: "https://fotium.example",
+        issuer: "https://partner-host.example",
         audience: "f-engine-reference",
         jwksUrl: new URL("/jwks", jwksOrigin)
       }]
@@ -219,7 +219,7 @@ test("a JWT from the extra hosted issuer is accepted", async () => {
   try {
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "RS256", kid: "extra-key" })
-      .setIssuer("https://fotium.example")
+      .setIssuer("https://partner-host.example")
       .setAudience("f-engine-reference")
       .setSubject("active-owner")
       .setExpirationTime("5m")

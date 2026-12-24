@@ -10,7 +10,7 @@ photography feed.
 The official customer-facing product name is **F-Motion** and its canonical
 public domain is **f-motion.com**. Use “F-Motion” in navigation, authentication,
 emails, legal copy, downloads, and store-facing artwork. Do not expand it to
-“Motion Studio” or “the host Reel Studio.”
+“Motion Studio,” “Host Studio,” or “Host Reel Studio.”
 
 The product personality is cinematic, calm, precise, private, and creative.
 Prefer a restrained professional interface with occasional colorful optical
