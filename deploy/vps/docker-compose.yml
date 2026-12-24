@@ -1,6 +1,6 @@
 # One-box F-Motion on a VPS (Postgres + MinIO + API + worker + web).
 # Open-source = single seat. Multi-user is the paid corporate product.
-# No Fly.io. No Fotium. The operator brings Supabase + BYOK Pexels/FAL keys.
+# No Fly.io. No partner host bundle. The operator brings Supabase + BYOK Pexels/FAL keys.
 #
 # From the repository root:
 #   cp deploy/vps/.env.example deploy/vps/.env

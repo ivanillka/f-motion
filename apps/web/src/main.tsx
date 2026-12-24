@@ -4514,7 +4514,7 @@ export function App() {
       <div className="header-actions">
         {partnerBrands && partnerGalleryUrl ? (
           <span className="partner-brands" aria-label="Partner gallery">
-            <a className="brand-mark fotium is-on" href={partnerGalleryUrl} target="_blank" rel="noreferrer">{partnerGalleryName}</a>
+            <a className="brand-mark host is-on" href={partnerGalleryUrl} target="_blank" rel="noreferrer">{partnerGalleryName}</a>
           </span>
         ) : null}
         {authReady && token && step !== "sign-in" && !inApp && <button className="secondary" onClick={() => setStep("settings")}>Settings</button>}

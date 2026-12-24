@@ -38,7 +38,7 @@ the matching `plans/NNN-*.md`, `git log`, `DESIGN.md`, `README.md`).
 
 ## Never
 
-- Name the unpublished sister photography product, its domain, or “Fotium Motion.”
+- Name the unpublished sister photography product, its domain, or “Motion Studio.”
 - Say Next.js (this product is Vite + React).
 - Claim Gate 0, Beatoven, or generated music is done.
 - Attach or mention **FMotion** (Marketing Services, Ashford, Kent).

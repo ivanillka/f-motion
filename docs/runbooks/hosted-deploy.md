@@ -156,7 +156,7 @@ aws s3api put-bucket-cors --bucket <your-bucket> --endpoint-url <R2_ENDPOINT> \
    (`SUPABASE_ISSUER_EXTRA` / `SUPABASE_JWKS_URL_EXTRA` on the API).
 3. Record F-Motion `SUPABASE_ISSUER`, `SUPABASE_AUDIENCE`, `SUPABASE_JWKS_URL`.
 4. Record F-Motion `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (browser
-   key only). `npm run deploy:pages` refuses Fotium's Supabase host.
+   key only). `npm run deploy:pages` refuses the partner gallery Supabase project.
 5. In **Authentication → Providers → Email**, disable new-user sign-ups for
    this private demo. Existing invited users can still request magic links.
 6. In **Authentication → Users**, copy each invited user's UUID. The API
@@ -382,7 +382,7 @@ npm run deploy:pages -- --project-name <pages-project-name>
 The wrapper builds and verifies first, then invokes Wrangler from `apps/web`
 with both `dist` and the adjacent `functions` directory discoverable. It
 requires both F-Motion Supabase browser variables in its environment, refuses
-Fotium's Supabase host, refuses demo auth, and deploys the production `main`
+the partner gallery Supabase project, refuses demo auth, and deploys the production `main`
 branch. It does not store an account ID,
 inspect credentials, or run from CI.
 
@@ -456,7 +456,7 @@ shows `Refused to connect` or a CSP violation naming the storage host, fix
 | `QUEUE_DATABASE_URL` | worker | session-mode Postgres (pg-boss); optional on the API app — worker falls back to `DATABASE_URL` |
 | `R2_ENDPOINT`, `R2_REGION`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | API + worker | private object storage |
 | `SUPABASE_ISSUER`, `SUPABASE_AUDIENCE`, `SUPABASE_JWKS_URL` | API | F-Motion JWT verification |
-| `SUPABASE_ISSUER_EXTRA`, `SUPABASE_JWKS_URL_EXTRA` | API | optional Fotium JWT when Edit hands off a logged-in session |
+| `SUPABASE_ISSUER_EXTRA`, `SUPABASE_JWKS_URL_EXTRA` | API | optional partner-host JWT when gallery Edit hands off a logged-in session |
 | `FENGINE_ACCESS_MODE`, `FENGINE_ALLOWED_USER_IDS` | API | hosted invite-only admission; exact Supabase user UUIDs |
 | `FENGINE_PEXELS_BYOK_ENABLED`, `FENGINE_FAL_BYOK_ENABLED` | API | enable owner-scoped provider connections |
 | `FENGINE_CREDENTIAL_ACTIVE_KEY_VERSION`, `FENGINE_CREDENTIAL_KEY_V<n>` | API + worker (when FAL BYOK on) | encrypt/decrypt user provider credentials |

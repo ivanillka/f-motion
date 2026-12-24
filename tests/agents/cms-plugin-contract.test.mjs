@@ -41,7 +41,7 @@ test("CMS plugin architecture names hooks and stays a thin adapter", async () =>
   assert.match(doc, /Social API tokens/);
   assert.match(doc, /Immich/);
   assert.match(doc, /Do not iframe/);
-  assert.match(doc, /Fotium is a custom gallery host/);
+  assert.match(doc, /reference custom gallery host/);
   assert.match(doc, /not the only host/);
   assert.match(doc, /follow-up/i);
 

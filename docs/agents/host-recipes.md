@@ -125,7 +125,7 @@ Details: [`docs/agents/getting-started.md`](./getting-started.md),
 and other plugins must subscribe without knowing F-Motion internals.
 
 The plugin is a thin adapter over recipe 1 (and optionally recipe 2). It is not
-a fork of the engine. Fotium is a reference custom host that already speaks
+a fork of the engine. One reference custom host that already speaks
 import-and-open; it is not the only host.
 
 1. Filter `before_import` so sibling plugins can mutate `media_urls` and the brief.

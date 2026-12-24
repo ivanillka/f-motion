@@ -383,4 +383,4 @@ Queue scenarios live in the host. Each import should vary at least:
 F-Motion only consumes the chosen brief + media; it does not pick the scenario.
 
 Faces, Immich, and people search stay in the host. See
-[`fotium-faces-ux.md`](./fotium-faces-ux.md) for one reference host's UX notes.
+[`host-faces-ux.md`](./host-faces-ux.md) for one reference host's UX notes.
