@@ -1,6 +1,6 @@
 # Web-native media feasibility spike
 
-Status: **PASS  -  split React web / Flutter Android boundary approved**
+Status: **PASS — split React web / Flutter Android boundary approved**
 
 ## Scope and provenance
 
@@ -92,7 +92,7 @@ fallback; upload failure/retry endpoints; and reduced-motion loop behavior.
 
 ## Decision
 
-**PASS  -  split React web / Flutter Android boundary approved**
+**PASS — split React web / Flutter Android boundary approved**
 
 An advisor must replace stale Plan 135 with a production vertical-slice plan
 using:

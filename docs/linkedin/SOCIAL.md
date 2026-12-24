@@ -29,7 +29,7 @@ the matching `plans/NNN-*.md`, `git log`, `DESIGN.md`, `README.md`).
   https://f-motion.com/agents.html (include it; n8n attaches the link preview,
   which uses the page `og:image`).
 - Stack: React + Vite on web, Flutter on Android, Express API, FFmpeg workers.
-- FAL image/video is **BYOK only**  -  owner-scoped, never a platform/maintained key.
+- FAL image/video is **BYOK only** — owner-scoped, never a platform/maintained key.
 - Gate 0 (legal / licensing / payments evidence) is still open. Do not imply paid
   launch, music generation, or “we’re live for customers.”
 - Tone: factual, restrained, systems-builder. 3–5 short paragraphs, 0–2 emoji,

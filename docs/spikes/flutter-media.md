@@ -1,6 +1,6 @@
 # Flutter media feasibility spike
 
-Status: **REVISE  -  Flutter Android accepted, Flutter Web rejected for the
+Status: **REVISE — Flutter Android accepted, Flutter Web rejected for the
 current editor approach**. The Samsung SM-F721B profile run passed every
 approved Android threshold and interaction check. The ordinary desktop Brave
 runs failed the approved web frame threshold, including after the
@@ -251,7 +251,7 @@ this disposable feasibility spike.
 
 ## Conclusion
 
-**REVISE  -  Flutter Android accepted, Flutter Web rejected for the current
+**REVISE — Flutter Android accepted, Flutter Web rejected for the current
 editor approach.**
 
 Flutter is approved for the measured Android interaction model. The current

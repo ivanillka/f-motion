@@ -27,15 +27,15 @@ npx prisma migrate deploy
 npm ci
 npm run build
 
-# Terminal A  -  API on :3000
+# Terminal A — API on :3000
 set -a && source .env && set +a
 npm run start --workspace apps/api
 
-# Terminal B  -  worker
+# Terminal B — worker
 set -a && source .env && set +a
 npm run start --workspace apps/worker
 
-# Terminal C  -  web (proxies /api to :3000 via VITE_API_PROXY)
+# Terminal C — web (proxies /api to :3000 via VITE_API_PROXY)
 set -a && source .env && set +a
 npm run dev --workspace apps/web -- --host 127.0.0.1 --port 4173
 ```
@@ -60,7 +60,7 @@ provide offline editing or rendering.
 
 If you test browser uploads against MinIO from an origin other than the API
 (e.g. Vite on `:4173` PUTs to `:9000`), configure MinIO bucket CORS for that
-origin with `PUT`, `GET`, `HEAD`, and `Content-Type`  -  same rules as hosted
+origin with `PUT`, `GET`, `HEAD`, and `Content-Type` — same rules as hosted
 deploy (see `docs/runbooks/hosted-deploy.md` §2).
 
 ### Integration tests

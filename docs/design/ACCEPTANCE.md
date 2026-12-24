@@ -10,7 +10,7 @@ Reject as product truth: Motion Studio, Host Studio, or Reel Studio customer nam
 
 `ACCEPT VISUAL` accepts composition and styling only. `ACCEPT WITH CORRECTIONS` requires architecture-aligned copy, state, capability, pricing, provider, security, or naming changes. `REJECT` must not guide implementation. `MISSING` records a required design that Stitch did not produce and therefore has no screen directory below.
 
-## Batch 01  -  onboarding
+## Batch 01 — onboarding
 
 | Screen directory | Decision |
 |---|---|
@@ -29,7 +29,7 @@ Reject as product truth: Motion Studio, Host Studio, or Reel Studio customer nam
 | `batch-01/stitch_host_motion_onboarding/ready_desktop` | ACCEPT WITH CORRECTIONS |
 | `batch-01/stitch_host_motion_onboarding/ready_mobile` | REJECT |
 
-## Batch 02  -  home and drafts
+## Batch 02 — home and drafts
 
 | Screen directory | Decision |
 |---|---|
@@ -48,7 +48,7 @@ Reject as product truth: Motion Studio, Host Studio, or Reel Studio customer nam
 | `batch-02/stitch_host_motion_onboarding/status_banners_desktop` | ACCEPT WITH CORRECTIONS |
 | `batch-02/stitch_host_motion_onboarding/trash_desktop` | ACCEPT VISUAL |
 
-## Batch 03  -  guided creation
+## Batch 03 — guided creation
 
 | Screen directory | Decision |
 |---|---|
@@ -66,7 +66,7 @@ Reject as product truth: Motion Studio, Host Studio, or Reel Studio customer nam
 | `batch-03/stitch_host_motion_onboarding/generation_admitted_desktop` | ACCEPT WITH CORRECTIONS |
 | `batch-03/stitch_host_motion_onboarding/generation_admitted_mobile` | ACCEPT WITH CORRECTIONS |
 
-## Batch 04  -  preview, edit, export
+## Batch 04 — preview, edit, export
 
 | Screen directory | Decision |
 |---|---|
@@ -79,7 +79,7 @@ Reject as product truth: Motion Studio, Host Studio, or Reel Studio customer nam
 | `batch-04/stitch_host_motion_onboarding/export_setup_desktop` | ACCEPT WITH CORRECTIONS |
 | `batch-04/stitch_host_motion_onboarding/export_complete_desktop` | ACCEPT WITH CORRECTIONS |
 
-## Batch 05  -  settings
+## Batch 05 — settings
 
 | Screen directory | Decision |
 |---|---|
@@ -93,7 +93,7 @@ Reject as product truth: Motion Studio, Host Studio, or Reel Studio customer nam
 | `batch-05/stitch_host_motion_onboarding/account_security_desktop` | ACCEPT WITH CORRECTIONS |
 | `batch-05/stitch_host_motion_onboarding/account_deletion_desktop` | REJECT |
 
-## Batch 06  -  account safety and billing details
+## Batch 06 — account safety and billing details
 
 | Screen directory | Decision |
 |---|---|
@@ -110,15 +110,15 @@ Reject as product truth: Motion Studio, Host Studio, or Reel Studio customer nam
 
 ## Required designs not produced
 
-- MISSING  -  Pexels preferences and media-source selection
-- MISSING  -  FAL provider unavailable
-- MISSING  -  stale-save conflict and save-as-copy recovery
-- MISSING  -  preview/render failure with retry
-- MISSING  -  Android export, settlement, and failure states
-- MISSING  -  purchase history and receipt detail
-- MISSING  -  change email and active sessions
-- MISSING  -  data export request/status/download expiry
-- MISSING  -  project deletion and Trash recovery on Android
-- MISSING  -  recent reauthentication without assuming a password
-- MISSING  -  account recovery during the deletion window
-- MISSING  -  legal, attribution, privacy, and support details
+- MISSING — Pexels preferences and media-source selection
+- MISSING — FAL provider unavailable
+- MISSING — stale-save conflict and save-as-copy recovery
+- MISSING — preview/render failure with retry
+- MISSING — Android export, settlement, and failure states
+- MISSING — purchase history and receipt detail
+- MISSING — change email and active sessions
+- MISSING — data export request/status/download expiry
+- MISSING — project deletion and Trash recovery on Android
+- MISSING — recent reauthentication without assuming a password
+- MISSING — account recovery during the deletion window
+- MISSING — legal, attribution, privacy, and support details
