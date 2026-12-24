@@ -960,7 +960,7 @@ export function App() {
         if (!cancelled) {
           if (error instanceof ApiResponseError && error.status === 403) {
             setAccountDisabled(true);
-            setStatus("This account is not enabled for this studio");
+            setStatus("This account does not have studio access yet. The beta may be full.");
             return;
           }
           setAccountDisabled(false);
@@ -4565,11 +4565,11 @@ export function App() {
       <div className="drafts-hero">
         <h1>Drafts</h1>
         <p>{accountDisabled
-          ? "This account is not enabled for this studio"
+          ? "This account does not have studio access yet. The beta may be full."
           : "Pick up where you left off or start a new video."}</p>
       </div>
       {accountDisabled ? (
-        <p role="status">This account is not enabled for this studio</p>
+        <p role="status">This account does not have studio access yet. The beta may be full.</p>
       ) : <>
       <div className="drafts-actions">
         <button onClick={() => startCreate({ fresh: true })}>Create new video</button>

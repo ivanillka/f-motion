@@ -42,6 +42,8 @@ test("Hetzner hosted compose replaces Fly and keeps invite-only 1080p", async ()
   assert.match(script, /deploy\/hetzner/);
   assert.match(script, /FENGINE_ENV=hosted/);
   assert.match(script, /invite_only/);
+  assert.match(script, /open_beta/);
+  assert.match(envExample, /FENGINE_OPEN_BETA_MAX_USERS/);
   assert.match(script, /Destroy the Fly apps/);
 
   assert.match(guide, /Hetzner/);

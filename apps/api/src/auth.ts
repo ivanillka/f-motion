@@ -56,7 +56,11 @@ export async function authenticateBearer(
   config: AuthConfig,
   accountState: AccountStateLookup,
   ensureUser?: EnsureUser,
-  accessPolicy: AccessPolicy = { mode: "provision_verified", allowedOwnerIds: new Set() },
+  accessPolicy: AccessPolicy = {
+    mode: "provision_verified",
+    allowedOwnerIds: new Set(),
+    openBetaMaxUsers: 50
+  },
   apiKeyLookup?: ApiKeyLookup
 ): Promise<string> {
   const match = authorization?.match(/^Bearer ([^\s]+)$/i);
