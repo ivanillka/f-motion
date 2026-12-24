@@ -61,6 +61,13 @@ test("trusted import configuration is all-or-nothing and hosted HTTPS-only", () 
     FENGINE_ENV: "hosted"
   });
   assert.deepEqual(configured.mediaOrigins, ["https://media.example.com", "https://host.example.com"]);
+  assert.equal(configured.partnerFinalRenderEnabled, false);
+  assert.equal(externalImportConfigFromEnv({
+    FENGINE_IMPORT_TOKEN: "x".repeat(32),
+    FENGINE_IMPORT_OWNER_ID: "11111111-1111-4111-8111-111111111111",
+    FENGINE_WEB_ORIGIN: "https://f-motion.example",
+    FENGINE_PARTNER_FINAL_RENDER: "true"
+  }).partnerFinalRenderEnabled, true);
 });
 
 test("influencer campaign filenames are valid external ids", () => {
@@ -846,7 +853,13 @@ test("the same external id reopens one draft and the host can play and download 
       repository: {},
       store: { async signedGet(key) { return `https://signed.example/${key}`; } }
     },
-    externalImports: { token, ownerId, webOrigin: "https://f-motion.example", mediaOrigins: [] }
+    externalImports: {
+      token,
+      ownerId,
+      webOrigin: "https://f-motion.example",
+      mediaOrigins: [],
+      partnerFinalRenderEnabled: false
+    }
   }));
   const origin = await listen(server);
   try {
@@ -1566,6 +1579,161 @@ test("a partner read keeps the stills when the voice provider fails", async () =
     assert.equal(speech.puts(), 0);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("partner preview route accepts kind preview or final when enabled", async () => {
+  const token = "y".repeat(32);
+  const ownerId = "22222222-2222-4222-8222-222222222222";
+  const externalId = "partner:final-kind";
+  const projectId = projectIdForExternalImport(ownerId, externalId);
+  const projects = new ProjectService();
+  projects.create(ownerId, {
+    purpose: "Final kind test",
+    audience: "Social audience",
+    tone: "cinematic, balanced",
+    frame: "reel"
+  }, projectId);
+  projects.bindHostImport(ownerId, projectId, { externalId });
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  let createKinds = [];
+
+  const offServer = createServer(createTestApp({
+    projects,
+    hostUsage: {
+      async status() {
+        return { unit: "render_unit", balance: 0, free_grant: 0, costs: { preview: 1, final: 2 } };
+      },
+      async consumeRender() {
+        throw new Error("partner import must not debit render units");
+      },
+      async ensureFreeGrant() {}
+    },
+    renders: {
+      async create(_owner, pid, kind) {
+        createKinds.push(kind);
+        const project = projects.get(ownerId, pid);
+        return {
+          jobId: `job-${kind}`,
+          ownerId,
+          projectId: pid,
+          revision: project.revision,
+          kind,
+          renderProfile: kind === "final" ? { width: 1080, height: 1920 } : { width: 540, height: 960 },
+          state: "queued"
+        };
+      },
+      async latestPortraitPreview() {
+        return undefined;
+      }
+    },
+    externalImports: {
+      token,
+      ownerId,
+      webOrigin: "https://f-motion.example",
+      mediaOrigins: [],
+      partnerFinalRenderEnabled: false
+    }
+  }));
+  const offOrigin = await listen(offServer);
+  try {
+    const defaultPreview = await fetch(`${offOrigin}/v1/integrations/project-imports/preview`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ external_id: externalId })
+    });
+    assert.equal(defaultPreview.status, 202);
+    assert.deepEqual(createKinds, ["preview"]);
+
+    createKinds = [];
+    const denied = await fetch(`${offOrigin}/v1/integrations/project-imports/preview`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ external_id: externalId, kind: "final" })
+    });
+    assert.equal(denied.status, 403);
+    const deniedBody = await denied.json();
+    assert.equal(deniedBody.type, "forbidden");
+    assert.equal(deniedBody.message, "final partner renders are not enabled");
+    assert.deepEqual(createKinds, []);
+
+    const badKind = await fetch(`${offOrigin}/v1/integrations/project-imports/preview`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ external_id: externalId, kind: "hd" })
+    });
+    assert.equal(badKind.status, 422);
+
+    const numericKind = await fetch(`${offOrigin}/v1/integrations/project-imports/preview`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ external_id: externalId, kind: 1 })
+    });
+    assert.equal(numericKind.status, 422);
+  } finally {
+    await new Promise((resolve, reject) => offServer.close((error) => error ? reject(error) : resolve()));
+  }
+
+  createKinds = [];
+  const onServer = createServer(createTestApp({
+    projects,
+    hostUsage: {
+      async status() {
+        return { unit: "render_unit", balance: 0, free_grant: 0, costs: { preview: 1, final: 2 } };
+      },
+      async consumeRender() {
+        throw new Error("partner import must not debit render units");
+      },
+      async ensureFreeGrant() {}
+    },
+    renders: {
+      async create(_owner, pid, kind) {
+        createKinds.push(kind);
+        const project = projects.get(ownerId, pid);
+        return {
+          jobId: "job-final",
+          ownerId,
+          projectId: pid,
+          revision: project.revision,
+          kind,
+          renderProfile: { width: 1080, height: 1920 },
+          state: "queued"
+        };
+      },
+      async latestPortraitPreview() {
+        return undefined;
+      },
+      async latestPortraitFinal() {
+        return undefined;
+      }
+    },
+    media: {
+      repository: {},
+      store: { async signedGet(key) { return `https://signed.example/${key}`; } }
+    },
+    externalImports: {
+      token,
+      ownerId,
+      webOrigin: "https://f-motion.example",
+      mediaOrigins: [],
+      partnerFinalRenderEnabled: true
+    }
+  }));
+  const onOrigin = await listen(onServer);
+  try {
+    const finalQueued = await fetch(`${onOrigin}/v1/integrations/project-imports/preview`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ external_id: externalId, kind: "final" })
+    });
+    assert.equal(finalQueued.status, 202);
+    const finalBody = await finalQueued.json();
+    assert.equal(finalBody.job_id, "job-final");
+    assert.equal(finalBody.state, "queued");
+    assert.equal(finalBody.preview, null);
+    assert.deepEqual(createKinds, ["final"]);
+  } finally {
+    await new Promise((resolve, reject) => onServer.close((error) => error ? reject(error) : resolve()));
   }
 });
 

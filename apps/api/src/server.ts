@@ -157,6 +157,7 @@ interface AppBaseOptions {
   media?: MediaDependencies;
   renders?: Pick<PostgresRenderRepository, "create" | "cancel" | "events" | "result"> & {
     latestPortraitPreview?(ownerId: string, projectId: string): Promise<PortraitPreviewFile | undefined>;
+    latestPortraitFinal?(ownerId: string, projectId: string): Promise<PortraitPreviewFile | undefined>;
   };
   ready?: () => boolean | Promise<boolean>;
   workerOrigin?: string;
@@ -471,8 +472,14 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
     return sanitizeExternalId(value);
   }
 
-  async function portraitPreview(ownerId: string, projectId: string, revision: number) {
-    const found = await options.renders?.latestPortraitPreview?.(ownerId, projectId);
+  async function portraitRenderFile(
+    ownerId: string,
+    projectId: string,
+    revision: number,
+    kind: "preview" | "final",
+    lookup: (ownerId: string, projectId: string) => Promise<PortraitPreviewFile | undefined>
+  ) {
+    const found = await lookup(ownerId, projectId);
     if (!found || found.height <= found.width || found.revision !== revision || !options.media) return undefined;
     const url = await options.media.store.signedGet(found.objectKey);
     return {
@@ -482,8 +489,18 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       width: found.width,
       height: found.height,
       expires_at: new Date(Date.now() + 300_000).toISOString(),
-      kind: "preview" as const
+      kind
     };
+  }
+
+  function portraitPreview(ownerId: string, projectId: string, revision: number) {
+    return portraitRenderFile(ownerId, projectId, revision, "preview", (id, pid) =>
+      options.renders?.latestPortraitPreview?.(id, pid) ?? Promise.resolve(undefined));
+  }
+
+  function portraitFinal(ownerId: string, projectId: string, revision: number) {
+    return portraitRenderFile(ownerId, projectId, revision, "final", (id, pid) =>
+      options.renders?.latestPortraitFinal?.(id, pid) ?? Promise.resolve(undefined));
   }
 
   interface PartnerPlayback {
@@ -786,6 +803,7 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
   ) {
     const projectUrl = externalProjectUrl(webOrigin, project.id);
     const preview = await portraitPreview(ownerId, project.id, project.revision);
+    const finalFile = await portraitFinal(ownerId, project.id, project.revision);
     return {
       created,
       project_id: project.id,
@@ -793,6 +811,7 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       projectUrl,
       revision: project.revision,
       preview: preview ?? null,
+      ...(finalFile ? { final: finalFile } : {}),
       ...(preview ? {} : { next_call: nextCallForPreview(project.id, externalId, queued) }),
       ...(playback ? { playback } : {}),
       ...(voiceStatus ? { voice_status: voiceStatus } : {}),
@@ -842,6 +861,17 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
     if (!externalId) {
       return response.status(422).json({ type: "validation", message: "external_id is required" });
     }
+    const kindRaw = body.kind;
+    const renderKind: RenderKind = kindRaw === undefined ? "preview" : String(kindRaw) as RenderKind;
+    if (kindRaw !== undefined && !["preview", "final"].includes(String(kindRaw))) {
+      return response.status(422).json({ type: "validation", message: "invalid render kind" });
+    }
+    if (renderKind === "final" && !integration.partnerFinalRenderEnabled) {
+      return response.status(403).json({
+        type: "forbidden",
+        message: "final partner renders are not enabled"
+      });
+    }
     let playback: PartnerPlayback | undefined;
     try {
       const found = await projects.findByExternalId(integration.ownerId, externalId);
@@ -864,7 +894,7 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
         ));
       }
       // Host download billing stays with the host. Do not debit render units here.
-      const job = await options.renders.create(integration.ownerId, project.id, "preview", { externalId });
+      const job = await options.renders.create(integration.ownerId, project.id, renderKind, { externalId });
       if (!job) {
         return response.status(404).json({ type: "not_found", message: "No draft is bound to that external id." });
       }
