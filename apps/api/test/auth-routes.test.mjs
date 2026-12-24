@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { ProjectService } from "../dist/domain.js";
 import { renderProfilesFromEnv } from "../dist/render-repository.js";
+import { provisionUser } from "../dist/access-policy.js";
 import { createApp, createTestApp } from "../dist/server.js";
 
 const productVersion = JSON.parse(
@@ -296,6 +297,99 @@ test("invite-only denies valid unknown and existing subjects before provisioning
     assert.equal(context.states.get(existing), "active");
   } finally {
     await context.close();
+  }
+});
+
+test("open_beta caps first sign-ups at the configured seat count", async () => {
+  const first = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const second = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const users = new Set();
+  const policy = {
+    mode: "open_beta",
+    allowedOwnerIds: new Set(),
+    openBetaMaxUsers: 1
+  };
+  const db = {
+    async query(sql, params) {
+      if (sql.includes("count(*)")) {
+        if (users.has(params[0])) return { rowCount: 0 };
+        if (users.size >= params[1]) return { rowCount: 0 };
+        users.add(params[0]);
+        return { rowCount: 1 };
+      }
+      if (sql.includes('SELECT 1 FROM "User"')) {
+        return { rowCount: users.has(params[0]) ? 1 : 0 };
+      }
+      if (sql.includes('INSERT INTO "User"')) {
+        if (users.has(params[0])) return { rowCount: 0 };
+        users.add(params[0]);
+        return { rowCount: 1 };
+      }
+      throw new Error(sql);
+    }
+  };
+  const states = new Map();
+  const accountState = async (ownerId) => states.get(ownerId);
+  const ensureUser = async (ownerId) => {
+    const inserted = await provisionUser(db, ownerId, policy);
+    if (inserted) states.set(ownerId, "active");
+  };
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const jwk = { ...await exportJWK(publicKey), kid: "test-key", alg: "RS256", use: "sig" };
+  const jwksServer = createServer((_request, response) => {
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ keys: [jwk] }));
+  });
+  const jwksOrigin = await listen(jwksServer);
+  const app = createApp({
+    projects: new ProjectService(),
+    authConfig: {
+      issuer: "https://issuer.example",
+      audience: "f-engine-reference",
+      jwksUrl: new URL("/jwks", jwksOrigin)
+    },
+    accountState,
+    ensureUser,
+    accessPolicy: policy
+  });
+  const apiServer = createServer(app);
+  const apiOrigin = await listen(apiServer);
+  const token = (subject) => new SignJWT({})
+    .setProtectedHeader({ alg: "RS256", kid: "test-key" })
+    .setIssuer("https://issuer.example")
+    .setAudience("f-engine-reference")
+    .setSubject(subject)
+    .setExpirationTime("5m")
+    .sign(privateKey);
+  try {
+    const firstResponse = await fetch(`${apiOrigin}/api/projects`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${await token(first)}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ purpose: "First seat" })
+    });
+    assert.equal(firstResponse.status, 201);
+    assert.equal(users.size, 1);
+    assert.equal(states.get(first), "active");
+
+    const secondResponse = await fetch(`${apiOrigin}/api/projects`, {
+      headers: { authorization: `Bearer ${await token(second)}` }
+    });
+    assert.equal(secondResponse.status, 403);
+    assert.equal((await secondResponse.json()).type, "forbidden");
+    assert.equal(users.has(second), false);
+
+    const again = await fetch(`${apiOrigin}/api/projects`, {
+      headers: { authorization: `Bearer ${await token(first)}` }
+    });
+    assert.equal(again.status, 200);
+  } finally {
+    await Promise.all([
+      new Promise((resolve, reject) => apiServer.close((error) => error ? reject(error) : resolve())),
+      new Promise((resolve, reject) => jwksServer.close((error) => error ? reject(error) : resolve()))
+    ]);
   }
 });
 

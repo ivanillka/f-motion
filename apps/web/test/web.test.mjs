@@ -133,7 +133,7 @@ test("required recovery, accessibility, and preview language is present", async 
   assert.match(source, /CreateFlowV2Brief/);
   assert.match(source, /!createFlowV2 && <section className="create-brief">/);
   assert.match(source, /const sourcesStrip = inApp && !accountDisabled && !createFlowV2 \?/);
-  assert.match(source, /This account is not enabled for this studio/);
+  assert.match(source, /This account does not have studio access yet\. The beta may be full\./);
   assert.match(source, /ATTACH_NOT_PICTURE/);
   assert.match(source, /pictureMediaForFill/);
   assert.match(source, /scenePictureReady/);
@@ -456,7 +456,7 @@ test("fill every empty scene starts with own media and offers Civitai videos onl
   assert.match(source, /scenePictureReady\(scene\.media_id, sceneMedia\)/);
   assert.match(source, /pictureMediaForFill\(/);
   assert.match(source, /clearNonPictureSceneSlots\(/);
-  assert.match(source, /This account is not enabled for this studio/);
+  assert.match(source, /This account does not have studio access yet\. The beta may be full\./);
   assert.match(source, /not_a_picture/);
   assert.match(source, /ATTACH_NOT_PICTURE/);
   // Source answers keep free stock on: quiet fill only, never stock: false.

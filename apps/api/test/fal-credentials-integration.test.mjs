@@ -45,6 +45,8 @@ integration("FAL credentials remain encrypted and isolated across real PostgreSQ
   try {
     const migrations = new URL("../../../prisma/migrations/", import.meta.url);
     for (const directory of (await readdir(migrations)).sort()) {
+      // Hard-coded fmotion_report schema; usage-report.test.mjs replays it with schema substitution.
+      if (directory === "20261224210000_usage_report_views") continue;
       await pool.query(await readFile(new URL(`${directory}/migration.sql`, migrations), "utf8"));
     }
     await pool.query(`INSERT INTO "User" (id, state) VALUES ('owner', 'active'), ('other', 'active')`);

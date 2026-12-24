@@ -166,8 +166,9 @@ aws s3api put-bucket-cors --bucket <your-bucket> --endpoint-url <R2_ENDPOINT> \
    `VITE_ENABLE_GOOGLE_AUTH=1`. Leave the flag unset for email-only auth.
 
 Disabling Supabase sign-up is defense in depth, not application access
-control. The API must also use `FENGINE_ACCESS_MODE=invite_only` with a
-non-empty `FENGINE_ALLOWED_USER_IDS` list.
+control. The API must use `FENGINE_ACCESS_MODE=invite_only` with a non-empty
+`FENGINE_ALLOWED_USER_IDS` list, or `open_beta` with an optional allowlist and
+seat cap (see [open-beta.md](./open-beta.md)).
 
 ## 4. Apply database migrations
 
@@ -246,8 +247,12 @@ The compose file sets `FENGINE_ENV=hosted` on the API and worker. **Do not set
 `FENGINE_LOCAL_AUTH`.** The API refuses to boot with it set when
 `NODE_ENV=production` or `FENGINE_ENV=hosted` (`apps/api/src/local-auth.ts`).
 In hosted mode the API also refuses to start unless `FENGINE_ACCESS_MODE` is
-`invite_only` and `FENGINE_ALLOWED_USER_IDS` is a valid non-empty list. Missing
-configuration never falls back to verified-user provisioning.
+`invite_only` or `open_beta`. Invite-only mode requires a valid non-empty
+`FENGINE_ALLOWED_USER_IDS` list. Open beta accepts an optional allowlist and
+reads `FENGINE_OPEN_BETA_MAX_USERS` (default `50`, range 1 to 10000).
+`FENGINE_FREE_RENDER_UNITS` (default `25`) is the per-account free render cap in
+both modes. Missing configuration never falls back to verified-user
+provisioning.
 
 `FENGINE_ALLOWED_USER_IDS` is identity configuration, not source code. Keep it
 in `deploy/hetzner/.env` on the VPS and never commit real UUIDs. The API
