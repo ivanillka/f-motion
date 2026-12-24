@@ -11,7 +11,7 @@ CMS plugin (thin adapter + hook map; WordPress first):
 Agent compose (media-first or chat-only → preview + draft):
 [`agent-compose.md`](./agent-compose.md).  
 Recipes: [`../agents/host-recipes.md`](../agents/host-recipes.md).  
-Faces/Immich UX stays host-owned (Fotium notes): [`fotium-faces-ux.md`](./fotium-faces-ux.md).
+Faces/Immich UX stays host-owned (host UX notes): [`host-faces-ux.md`](./host-faces-ux.md).
 
 The host must supply a `RenderProfile`:
 

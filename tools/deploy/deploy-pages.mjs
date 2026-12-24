@@ -45,7 +45,7 @@ export function assertHostedWebEnvironment(env) {
     throw new Error("VITE_SUPABASE_URL must be a valid HTTPS origin");
   }
   if (parsed.hostname === "hsasubgxsomjvwdlbexg.supabase.co") {
-    throw new Error("VITE_SUPABASE_URL must be the F-Motion Supabase project, not Fotium");
+    throw new Error("VITE_SUPABASE_URL must be the F-Motion Supabase project, not the partner host project");
   }
   if (publicKey.length < 20 || /\s/.test(publicKey)) {
     throw new Error("VITE_SUPABASE_ANON_KEY is invalid");

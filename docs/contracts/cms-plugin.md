@@ -4,9 +4,8 @@ F-Motion ships to a CMS as a **thin adapter**, not a fork of the engine.
 The plugin calls the public import and render contract, then fires CMS
 hooks so other plugins can subscribe without knowing F-Motion internals.
 
-Fotium is a custom gallery host that already speaks import-and-open. It is a
-reference host, not the only host. WordPress is the first public plugin
-target. Drupal, Shopify, and a generic HTTPS webhook use the same events.
+One reference custom gallery host already speaks import-and-open; it is not the only host. WordPress is the first public plugin target. Drupal, Shopify,
+and a generic HTTPS webhook use the same events.
 
 This pass documents the architecture and hook names. The WordPress folder
 under `plugins/wordpress/` is a stub. A follow-up ships the installable
@@ -130,15 +129,15 @@ fields. Theme app extension may link-out Edit. Do not iframe checkout or
 admin.
 
 **Generic webhook host.** Subscribe to F-Motion `render.complete`, download,
-then POST the `reel_ready` JSON to other apps you own. Fotium already does
-the custom-host version of this without a CMS plugin.
+then POST the `reel_ready` JSON to other apps you own. A reference host already
+does the custom-host version of this without a CMS plugin.
 
 ## Non-goals
 
 - Social API tokens (Meta, TikTok, YouTube, LinkedIn) inside the F-Motion
   plugin. A social plugin listens to `reel_ready`.
 - Immich, faces, people search, or selfie match inside the plugin. Gallery
-  hosts keep that (see [`fotium-faces-ux.md`](./fotium-faces-ux.md)).
+  hosts keep that (see [`host-faces-ux.md`](./host-faces-ux.md)).
 - Iframe of the F-Motion studio. Link-out `projectUrl` until session handoff
   exists.
 - A second render pipeline or a vendored engine.

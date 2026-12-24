@@ -25,7 +25,7 @@ runbook.
 | `hermes-mcp` | `@f-engine/fmotion-mcp` | live | Tool names must match the skill |
 | `npm-packages` | public npm CLI/MCP | pending | Packages are still private |
 | `website` | [f-motion.com/agents.html](https://f-motion.com/agents.html) | live | Keep copy + visuals with SKILL.md |
-| `linkedin` | Company page | ready to publish | `docs/linkedin/posts/` — company page only |
+| `linkedin` | Company page | ready to publish | `docs/linkedin/posts/`  -  company page only |
 
 Statuses: `live` · `ready_to_publish` · `follows_clawhub` · `pending`.
 
@@ -78,7 +78,7 @@ Apache-2.0. Do not add a conflicting license block to `SKILL.md`.
 - **Cursor:** opening this repo loads `skills/fmotion`. Public marketplace and
   cursor.directory stay `pending` until someone submits the form and records
   the listing URL.
-- **Hermes / any MCP host:** `docs/agents/getting-started.md` — not a second
+- **Hermes / any MCP host:** `docs/agents/getting-started.md`  -  not a second
   skill text. Public `npx fmotion-mcp` waits on the npm packages row.
 
 ## Review cadence

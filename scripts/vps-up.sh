@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bring up the open-source single-seat VPS stack (no Fly.io, no Fotium).
+# Bring up the open-source single-seat VPS stack (no Fly.io, no partner host bundle).
 # Multi-user / team seats are the paid corporate product — not this script.
 set -euo pipefail
 
@@ -22,9 +22,9 @@ if [[ ! -f "$env_file" ]]; then
   exit 1
 fi
 
-# Fail closed on Fotium / demo knobs if someone copied a hosted .env.
+# Fail closed on partner host / demo knobs if someone copied a hosted .env.
 if grep -E '^(VITE_PARTNER_BRAND_EMAIL|FENGINE_IMPORT_TOKEN|SUPABASE_ISSUER_EXTRA|VITE_ALLOW_DEMO_AUTH|FENGINE_LOCAL_AUTH)=.+' "$env_file" >/dev/null; then
-  echo "deploy/vps/.env must not set Fotium, import, demo, or local-auth values." >&2
+  echo "deploy/vps/.env must not set partner host, import, demo, or local-auth values." >&2
   exit 1
 fi
 if grep -E '^(VITE_SUPABASE_URL|VITE_SUPABASE_ANON_KEY|SUPABASE_ISSUER|SUPABASE_JWKS_URL)=.*(YOUR_PROJECT|example\.supabase|replace-with)' "$env_file" >/dev/null; then

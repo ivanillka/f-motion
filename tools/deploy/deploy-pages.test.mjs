@@ -51,7 +51,7 @@ test("deployment fails closed before build when hosted sign-in configuration is 
       ...hostedEnv,
       VITE_SUPABASE_URL: "https://hsasubgxsomjvwdlbexg.supabase.co"
     }),
-    /not Fotium/
+    /not the partner host project/
   );
 });
 

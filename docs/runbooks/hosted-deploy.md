@@ -1,6 +1,6 @@
 # Hosted private deploy (Hetzner)
 
-This is a **private, invite-only** demo deploy — not the public/paid Gate 0
+This is a **private, invite-only** demo deploy  -  not the public/paid Gate 0
 launch (see `README.md` Gate 0 checklist). f-motion.com runs on a **Hetzner
 VPS** with Docker Compose: API, render worker, and nginx. Cloudflare can
 orange-cloud the DNS names to that VPS. Never set `FENGINE_LOCAL_AUTH=1` or
@@ -15,7 +15,7 @@ gone. After this stack is healthy, destroy the Fly apps so they stop billing.
   Open ports 80 (and 443 if you terminate TLS on the box instead of Cloudflare).
 - `Dockerfile`s: `apps/api/Dockerfile` (Node 24.15.0 + FFmpeg 8.1.3; API
   process never calls FFmpeg, worker service does),
-  `apps/worker/Dockerfile` (worker-only image, same FFmpeg pin — see
+  `apps/worker/Dockerfile` (worker-only image, same FFmpeg pin  -  see
   the Dockerfile header comment for why apt can't supply it yet).
 - Compose: `deploy/hetzner/docker-compose.yml` (API + worker + web/nginx).
 
@@ -25,7 +25,7 @@ Create a Postgres 17 instance (Supabase Postgres, a Hetzner Postgres box, RDS,
 etc.) reachable from both the API and worker. **Use a session-mode connection**,
 not a transaction-mode pooler (e.g. PgBouncer/Supavisor in transaction
 mode): `pg-boss` needs stable, long-lived connections for `LISTEN`-style
-leasing and heartbeats. See `docs/decisions/queue.md` — "Supabase
+leasing and heartbeats. See `docs/decisions/queue.md`  -  "Supabase
 session-mode connections are preferred, while transaction-mode pooling must
 be tested before production because listeners and long leases need stable
 connections." If your provider only offers transaction-mode pooling, get a
@@ -34,8 +34,8 @@ direct/session-mode connection string for `DATABASE_URL` and
 
 Record two connection strings (they can point at the same database):
 
-- `DATABASE_URL` — used by the API.
-- `QUEUE_DATABASE_URL` — used by the worker (pg-boss).
+- `DATABASE_URL`  -  used by the API.
+- `QUEUE_DATABASE_URL`  -  used by the worker (pg-boss).
   The worker also holds one `LISTEN fmotion_work_outbox` session on it, so it
   must be a session-mode URL (Supabase session pooler port 5432, or direct).
   On a transaction pooler (port 6543 or `pgbouncer=true`) or with
@@ -47,7 +47,7 @@ Record two connection strings (they can point at the same database):
 Create a private bucket (Cloudflare R2, S3, MinIO, etc.) and an access key
 scoped to it. Record: `R2_ENDPOINT`, `R2_REGION` (use `auto` for R2),
 `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. The bucket must stay
-private — the API only ever hands out short-lived signed URLs.
+private  -  the API only ever hands out short-lived signed URLs.
 
 ### CORS and CSP connect-src (required for browser uploads)
 
@@ -156,7 +156,7 @@ aws s3api put-bucket-cors --bucket <your-bucket> --endpoint-url <R2_ENDPOINT> \
    (`SUPABASE_ISSUER_EXTRA` / `SUPABASE_JWKS_URL_EXTRA` on the API).
 3. Record F-Motion `SUPABASE_ISSUER`, `SUPABASE_AUDIENCE`, `SUPABASE_JWKS_URL`.
 4. Record F-Motion `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (browser
-   key only). `npm run deploy:pages` refuses Fotium's Supabase host.
+   key only). `npm run deploy:pages` refuses the partner host Supabase host.
 5. In **Authentication → Providers → Email**, disable new-user sign-ups for
    this private demo. Existing invited users can still request magic links.
 6. In **Authentication → Users**, copy each invited user's UUID. The API
@@ -266,7 +266,7 @@ malformed list.
 2. Confirm `curl -f https://api.f-motion.com/healthz` and
    `curl -f https://api.f-motion.com/readyz`.
 3. If Cloudflare Pages still hosts `f-motion.com`, its `/api` function already
-   forwards to `https://api.f-motion.com` — re-run `npm run smoke:pages -- https://f-motion.com`.
+   forwards to `https://api.f-motion.com`  -  re-run `npm run smoke:pages -- https://f-motion.com`.
 4. Optionally point `f-motion.com` at the same VPS so nginx serves the SPA
    (studio at `/studio`, `/app` redirects there). Then Pages is unused.
 5. Destroy the Fly apps (`f-motion-api`, and `f-motion-worker` if it exists).
@@ -291,14 +291,14 @@ Pages remains an optional extra static host during DNS cutover. The production
 web build calls relative `/api/...` paths
 (`apps/web/src/api.ts`); Vite's dev proxy is **not** used in production. The
 static host must reverse-proxy `/api` to the API app's origin so the browser
-stays same-origin — the API has no CORS middleware.
+stays same-origin  -  the API has no CORS middleware.
 
 The web origin (`https://f-motion.com`) and API origin
 (`https://api.f-motion.com`) may be the same Hetzner VPS (nginx `server_name`)
 or split during cutover (Pages + Hetzner API). The **browser** only ever talks
 to the web origin.
 
-**Do not set `VITE_ALLOW_DEMO_AUTH`** — its absence plus a production
+**Do not set `VITE_ALLOW_DEMO_AUTH`**  -  its absence plus a production
 (non-`vite dev`) build is what disables the local demo identity fallback
 (`apps/web/src/main.tsx`).
 
@@ -356,7 +356,7 @@ server {
 }
 ```
 
-**Cloudflare Pages** — Pages `_redirects` cannot proxy an external domain.
+**Cloudflare Pages**  -  Pages `_redirects` cannot proxy an external domain.
 Use a Pages Function under `apps/web/functions/api/[[path]].js` instead. The
 checked-in function forwards `/api/*` to `https://api.f-motion.com`, maps
 `/api/healthz` to the API-root health endpoint, and returns the upstream
@@ -382,7 +382,7 @@ npm run deploy:pages -- --project-name <pages-project-name>
 The wrapper builds and verifies first, then invokes Wrangler from `apps/web`
 with both `dist` and the adjacent `functions` directory discoverable. It
 requires both F-Motion Supabase browser variables in its environment, refuses
-Fotium's Supabase host, refuses demo auth, and deploys the production `main`
+the partner host Supabase host, refuses demo auth, and deploys the production `main`
 branch. It does not store an account ID,
 inspect credentials, or run from CI.
 
@@ -441,22 +441,22 @@ Supabase sign-up disabled. Do not use `provision_verified` as a hosted
 rollback; it is a local compatibility mode. Do not fail back to Fly.
 
 Then, from the hosted web origin: request a magic-link email, follow the
-link, create a brief, choose a media source, attach media, render, and download —
+link, create a brief, choose a media source, attach media, render, and download  - 
 end to end through the hosted API/worker/storage/Postgres. Upload a small
-JPEG or MP4 from the editor — if the browser console shows a CORS error on
+JPEG or MP4 from the editor  -  if the browser console shows a CORS error on
 the storage host, fix bucket CORS (§2) before debugging the API; if instead it
 shows `Refused to connect` or a CSP violation naming the storage host, fix
 `connect-src` (§2).
 
-## Required secrets (names only — never commit values)
+## Required secrets (names only  -  never commit values)
 
 | Var | Used by | Notes |
 |---|---|---|
 | `DATABASE_URL` | API | session-mode Postgres |
-| `QUEUE_DATABASE_URL` | worker | session-mode Postgres (pg-boss); optional on the API app — worker falls back to `DATABASE_URL` |
+| `QUEUE_DATABASE_URL` | worker | session-mode Postgres (pg-boss); optional on the API app  -  worker falls back to `DATABASE_URL` |
 | `R2_ENDPOINT`, `R2_REGION`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | API + worker | private object storage |
 | `SUPABASE_ISSUER`, `SUPABASE_AUDIENCE`, `SUPABASE_JWKS_URL` | API | F-Motion JWT verification |
-| `SUPABASE_ISSUER_EXTRA`, `SUPABASE_JWKS_URL_EXTRA` | API | optional Fotium JWT when Edit hands off a logged-in session |
+| `SUPABASE_ISSUER_EXTRA`, `SUPABASE_JWKS_URL_EXTRA` | API | optional the host JWT when Edit hands off a logged-in session |
 | `FENGINE_ACCESS_MODE`, `FENGINE_ALLOWED_USER_IDS` | API | hosted invite-only admission; exact Supabase user UUIDs |
 | `FENGINE_PEXELS_BYOK_ENABLED`, `FENGINE_FAL_BYOK_ENABLED` | API | enable owner-scoped provider connections |
 | `FENGINE_CREDENTIAL_ACTIVE_KEY_VERSION`, `FENGINE_CREDENTIAL_KEY_V<n>` | API + worker (when FAL BYOK on) | encrypt/decrypt user provider credentials |
@@ -464,5 +464,5 @@ shows `Refused to connect` or a CSP violation naming the storage host, fix
 | `VITE_ENABLE_GOOGLE_AUTH` | web build | optional UI flag after Google provider setup |
 | `FENGINE_IMPORT_TOKEN`, `FENGINE_IMPORT_OWNER_ID`, `FENGINE_IMPORT_MEDIA_ORIGINS`, `FENGINE_WEB_ORIGIN` | API | optional trusted host import (any CMS/gallery) |
 | `FENGINE_RENDER_NOTIFY_ORIGINS`, `FENGINE_RENDER_NOTIFY_SECRET` | API + worker | optional signed `render.complete` webhooks |
-| `FENGINE_LOCAL_AUTH` | — | must stay **unset** on every hosted process |
-| `VITE_ALLOW_DEMO_AUTH` | — | must stay **unset** on every hosted web build |
+| `FENGINE_LOCAL_AUTH` |  -  | must stay **unset** on every hosted process |
+| `VITE_ALLOW_DEMO_AUTH` |  -  | must stay **unset** on every hosted web build |

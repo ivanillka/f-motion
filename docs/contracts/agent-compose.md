@@ -15,7 +15,7 @@ Every successful compose returns:
 1. A **preview video** when every scene has ready media (upload or licensed
    stock). Preview costs 1 host `render_unit`. The first file is never a
    published post.
-2. A **draft URL** (`/app/?project={id}`) — the same project, not a clone.
+2. A **draft URL** (`/app/?project={id}`)  -  the same project, not a clone.
    “Copy to draft” means: keep this project so the user can edit selectively
    in the agent skill **or** open the studio and edit there.
 
@@ -26,17 +26,17 @@ FAL stills, or render an incomplete storyboard.
 
 The user may start either way. Same question budget and same exit.
 
-### A — Media first
+### A  -  Media first
 
 1. User drops images or short clips (host chat attachments or local paths).
 2. Agent calls `read_media` (or uses host vision **plus** `read_media` for
    type, count, and orientation). The studio Create chat glances locally
-   (dimensions + 64px color) before its remaining questions — no VLM.
+   (dimensions + 64px color) before its remaining questions  -  no VLM.
 3. Agent asks at most **four** questions (see below).
 4. `compose_reel` uploads, builds a storyboard, preview-renders when ready.
 5. Agent returns the file (or download URL) **and** the draft URL.
 
-### B — Chat only
+### B  -  Chat only
 
 1. User has no files yet. Agent does **not** stall on an upload.
 2. Same four-question budget, including where visuals come from.
@@ -52,10 +52,10 @@ Never block chat on media inspection. Never require both a brief *and* files.
 Ask only what the media (or lack of it) does not already answer. Cap at four.
 Prefer this order:
 
-1. **Intent** — story, explain, promote, or teach? Skip if the message is clear.
-2. **Audience / placement** — general, social/Reels, customers, internal.
-3. **Length** — about 15, 30, or 45 seconds.
-4. **Visuals** — use the attached files, mix with Pexels, or Pexels only.
+1. **Intent**  -  story, explain, promote, or teach? Skip if the message is clear.
+2. **Audience / placement**  -  general, social/Reels, customers, internal.
+3. **Length**  -  about 15, 30, or 45 seconds.
+4. **Visuals**  -  use the attached files, mix with Pexels, or Pexels only.
 
 Do not interview for overlay look, motion preset, crop, music, voice-over, or
 FAL. Those stay in the storyboard editor, not on Create.
@@ -76,7 +76,7 @@ Suggested plan fields (existing architecture, not a new schema):
 
 The studio Create page is the chat: opening line, answers, chips, composer.
 Plan fields are inferred from that conversation. When the chat has enough,
-the storyboard opens — length picks the 4/5/6-beat plan. Overlay, motion,
+the storyboard opens  -  length picks the 4/5/6-beat plan. Overlay, motion,
 crop, music, and voice-over stay in the storyboard. Agents mention those exist
 in the draft. They do not dump the architecture grid or a second concept
 picker unless the user asks to change one.
@@ -117,8 +117,8 @@ studio recovery). The composed project **is** the draft.
 Bulk is `composeOne` on the API, run once per item, then purged. Do not
 invent a second storyboard or render pipeline.
 
-- `POST /v1/compose` — one item (`composeOne`).
-- `POST /v1/batches` — the host loops that same function, then deletes the
+- `POST /v1/compose`  -  one item (`composeOne`).
+- `POST /v1/batches`  -  the host loops that same function, then deletes the
   project after a completed download URL.
 - CLI `fmotion batch` calls `/v1/batches` for brief/stock items and saves
   the files. Local `mediaPaths` still go through `compose_reel` (bytes live

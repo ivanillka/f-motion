@@ -3,14 +3,14 @@
 ## Product relationship
 
 F-Motion is a focused, standalone creation product that reuses
-Fotium's visual identity. It should feel unmistakably related to Fotium without
+the reference host visual identity. It should feel unmistakably related to the host without
 copying the content site's navigation or turning the workspace into a
 photography feed.
 
 The official customer-facing product name is **F-Motion** and its canonical
 public domain is **f-motion.com**. Use “F-Motion” in navigation, authentication,
 emails, legal copy, downloads, and store-facing artwork. Do not expand it to
-“Fotium Motion” or “Fotium Reel Studio.”
+“Motion Studio” or “the host Reel Studio.”
 
 The product personality is cinematic, calm, precise, private, and creative.
 Prefer a restrained professional interface with occasional colorful optical
@@ -19,21 +19,21 @@ AI tool, or an Instagram clone.
 
 ## Source of truth
 
-Use the supplied Fotium screenshots, logo, icons, and this document as the
+Use the supplied host screenshots, logo, icons, and this document as the
 visual source of truth.
 
-Reference assets from the Fotium repository:
+Reference assets from the host repository:
 
 - `public/screenshot-wide.png`
 - `public/screenshot-mobile.png`
 - `public/favicon.svg`
 - `public/icon-512.png`
-- `public/reel-studio/fotium-watermark.png`
+- `public/reel-studio/host-watermark.png`
 - `public/symbol-language/*.svg`
 
 ## Theme
 
-Fotium is dark-first. Design the MVP in dark mode only.
+The reference host is dark-first. Design the MVP in dark mode only.
 
 Use this base palette:
 
@@ -52,8 +52,8 @@ Use this base palette:
 | Error | `#ee6f92` | Errors and destructive emphasis |
 | Success | `#68d8c1` | Ready, connected, and completed states |
 
-Rose is the only decorative accent in the studio interface. The four Fotium
-optical colors (cyan `#00e5ff`, magenta `#ff00cc`, yellow `#ffe000`, green
+Rose is the only decorative accent in the studio interface. The four reference
+host optical colors (cyan `#00e5ff`, magenta `#ff00cc`, yellow `#ffe000`, green
 `#00ff88`) belong to the rendered brand mark and the marketing pages, never to
 studio chrome: no cyan HUD lines, no per-provider chip colors, no neon chart
 fills. Warning, error and success stay available as status colors only, and
@@ -146,7 +146,7 @@ Radii:
 - Large cards and dialogs: `16px`
 - Pills and avatars: fully rounded
 
-Do not make every container excessively rounded. Fotium is sharper and more
+Do not make every container excessively rounded. The reference host is sharper and more
 editorial than typical consumer SaaS.
 
 Use one-pixel borders. Default shadows should be subtle:
@@ -156,7 +156,7 @@ Use one-pixel borders. Default shadows should be subtle:
 
 ## Product shell
 
-Create a focused Motion Studio shell rather than reusing Fotium's content-site
+Create a focused Motion Studio shell rather than reusing the host content-site
 header unchanged.
 
 Desktop:

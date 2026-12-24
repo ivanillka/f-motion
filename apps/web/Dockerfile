@@ -32,7 +32,7 @@ ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
     VITE_GIT_SHA=$VITE_GIT_SHA \
     VITE_APP_VERSION=$VITE_APP_VERSION \
     VITE_SITE_AT_ROOT=$VITE_SITE_AT_ROOT
-# Never bake partner/Fotium allowlists or demo auth into the VPS image.
+# Never bake partner host allowlists or demo auth into the VPS image.
 ENV VITE_PARTNER_BRAND_EMAIL= \
     VITE_ALLOW_DEMO_AUTH=
 RUN npm run build --workspace packages/contracts \
