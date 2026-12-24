@@ -472,13 +472,19 @@ async function createStoryboard(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: "Add scene", exact: true })).toBeEnabled({ timeout: 90_000 });
 }
 
+function isDraftsProjectsListResponse(response: APIResponse): boolean {
+  return response.request().method() === "GET"
+    && new URL(response.url()).pathname === "/api/projects"
+    && response.ok();
+}
+
 /**
- * Opens one draft from the drafts grid. The grid shows one page of six cards and
+ * Waits until one draft card is on screen. The grid shows one page of six cards and
  * the e2e server files every test's projects under one owner, so a draft created
- * earlier in the run can sit behind the Show all drafts control. Wait for the
- * list to settle and expand it instead of waiting on a card a page away.
+ * earlier in the run can sit behind the Show all drafts control. Expand that list
+ * instead of waiting on a card a page away.
  */
-async function openDraftCard(page: Page, projectId: string): Promise<void> {
+async function waitForDraftCard(page: Page, projectId: string): Promise<Locator> {
   const card = page.locator(`.draft-open[data-project-id="${projectId}"]`);
   const showAll = page.getByRole("button", { name: /^Show all drafts/ });
   await expect.poll(async () => {
@@ -486,7 +492,12 @@ async function openDraftCard(page: Page, projectId: string): Promise<void> {
     if (await showAll.count() > 0) await showAll.click();
     return (await card.count()) > 0;
   }).toBe(true);
-  await card.click();
+  return card;
+}
+
+/** Opens one draft from the drafts grid after it is visible. */
+async function openDraftCard(page: Page, projectId: string): Promise<void> {
+  await (await waitForDraftCard(page, projectId)).click();
 }
 
 function mediaFileInput(page: Page) {
@@ -2326,9 +2337,14 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await signIn(page);
     await page.getByRole("button", { name: "Create new video" }).click();
     await describeVideo(page, "A calm studio introduction");
+    const projectId = await page.evaluate(() => localStorage.getItem("fengine-project"));
+    if (!projectId) throw new Error("project id missing");
+    const draftsList = page.waitForResponse(isDraftsProjectsListResponse);
     await page.getByRole("button", { name: "Back to drafts" }).click();
+    await draftsList;
     await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
-    await expect(page.getByRole("button").filter({ hasText: "A calm studio introduction" }).first()).toBeVisible();
+    const draftCard = await waitForDraftCard(page, projectId);
+    await expect(draftCard).toContainText("A calm studio introduction");
 
     // The made storyboard ends its intake, so the next new video starts clean
     // instead of reopening a chat that already became a storyboard.
