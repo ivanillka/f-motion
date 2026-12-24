@@ -1,15 +1,15 @@
 # Partner host import
 
-F-Motion is the **reel engine**. Any CMS, gallery, or DAM (Fotium is one
-example) can embed reel creation. The host owns upload, identity, faces,
-publishing, and queue scenarios. Do not rebuild those inside F-Motion.
+F-Motion is the **reel engine**. Any CMS, gallery, or DAM can embed reel creation.
+The host owns upload, identity, faces, publishing, and queue scenarios. Do not
+rebuild those inside F-Motion.
 
 F-Motion does not post to social networks. The host publishes.
 
 A CMS plugin is a thin adapter over this import and webhook, not a fork of the
 engine. WordPress is the first public plugin target. Drupal, Shopify, and a
 generic HTTPS webhook use the same events. Architecture and hook names:
-[`cms-plugin.md`](./cms-plugin.md). Fotium is a reference host, not the only host.
+[`cms-plugin.md`](./cms-plugin.md).
 
 ## Easy creator path
 
@@ -55,6 +55,10 @@ source):
   "caption": "Quiet frames from the session.",
   "call_to_action": "Open the full gallery.",
   "visual_hint": "editorial portrait photography",
+  "beats": [
+    { "text": "Quiet frames from the session.", "media_url": "https://media.example.com/galleries/weekend/1.jpg", "at_seconds": 0 },
+    { "text": "Details in the light.", "media_url": "https://media.example.com/galleries/weekend/2.jpg", "at_seconds": 4 }
+  ],
   "goal": "promote",
   "audience": "Social audience",
   "architecture": {
@@ -74,18 +78,59 @@ source):
 ```
 
 Snake_case is canonical. CamelCase aliases (`externalId`, `mediaUrls`,
-`callToAction`, `visualHint`, `notifyUrl`, `durationSeconds`) are accepted.
+`callToAction`, `visualHint`, `notifyUrl`, `durationSeconds`, `mediaUrl`,
+`atSeconds`) are accepted.
+
+#### Story copy: beats, lines, and caption
+
+- `beats` is an array of up to eight objects. Each object must include `text`
+  (trimmed). Optional `media_url` / `mediaUrl` and optional `at_seconds` /
+  `atSeconds` (seconds from the start of the cut).
+- `lines` is an alternative: an array of strings, or one string split on
+  newlines. Lines become beats without media or timing.
+- When `beats` (or `lines`) is present it wins over `caption` for scene copy and
+  scene count.
+- When there are no beats, F-Motion derives scenes from `caption`:
+  - Split on sentence boundaries (`[.!?]+`) and comma or semicolon boundaries
+    (`[,;]` followed by optional space).
+  - Drop fragments shorter than twelve characters.
+  - Keep at most six fragments before any closing CTA scene.
+  - If the brief still yields fewer body scenes than the duration plan allows,
+    remaining scenes are filled with short story-role captions (never the raw
+    project title).
+  - `call_to_action`, when present and not generic, becomes the last scene once
+    it is not already the last beat or caption line.
+
+#### Scene count and duration
+
+- Without beats, scene count follows `architecture.duration_seconds` only:
+  - `15` seconds → four scenes
+  - `30` seconds → five scenes
+  - `45` seconds → six scenes
+- With beats, scene count equals the beat count, plus a closing CTA scene when
+  `call_to_action` is not already the last beat text.
+- Accepted gallery stills can raise the scene count so every allowlisted still
+  can bind to its own scene, up to the engine scene ceiling (32 today). Stills
+  beyond that ceiling are counted in `media.dropped`.
+- With beats, when every beat includes `at_seconds`, values must start at `0`,
+  increase strictly, and scene durations follow the gap to the next beat. The
+  last beat runs to `duration_seconds`, or three seconds when its timestamp is
+  already past the end. Without `at_seconds`, total duration is split evenly
+  across scenes.
 
 Rules:
 
 - `external_id` is stable and idempotent (retry-safe). The project id is derived
-  from the import owner plus this value.
+  from the import owner plus this value. Importing the same `external_id` again
+  refreshes the storyboard in place. A different `external_id` creates another
+  project.
 - `media_urls` should be HTTPS on `FENGINE_IMPORT_MEDIA_ORIGINS`. Other URLs are
-  skipped; the draft is still created. Items may be strings or `{ "url": "…" }`.
-  Send at least as many accepted URLs as storyboard scenes when every beat
-  needs footage. F-Motion attaches **one unique** imported still per scene by
-  index and does **not** wrap a short list across later beats; overflow scenes
-  stay empty for upload/stock.
+  skipped and reported in the import response. Items may be strings or
+  `{ "url": "…" }`. When beats carry `media_url`, stills are ordered by beat
+  first, then any remaining `media_urls` not already named, de-duplicated.
+  F-Motion attaches **one unique** imported still per scene by index and does
+  **not** wrap a short list across later beats; overflow scenes stay empty for
+  upload/stock.
 - Import owner is always `FENGINE_IMPORT_OWNER_ID` (invite-only allowlist).
 - `notify_url` is optional. When present it must be HTTPS on
   `FENGINE_RENDER_NOTIFY_ORIGINS`. It is stored on the draft so later studio
@@ -99,23 +144,61 @@ Rules:
   "project_id": "…",
   "project_url": "https://f-motion.com/app/?project=…",
   "projectUrl": "https://f-motion.com/app/?project=…",
-  "revision": 1
+  "revision": 1,
+  "architecture": {
+    "goal": "promote",
+    "audience": "social",
+    "structure": "story_arc",
+    "tone": "cinematic",
+    "pace": "balanced",
+    "durationSeconds": 15,
+    "media": "own",
+    "delivery": "reel"
+  },
+  "media": {
+    "requested": 2,
+    "accepted": 1,
+    "imported": 1,
+    "skipped": [{ "host": "foreign.example.com", "reason": "origin_not_allowed" }],
+    "dropped": 0
+  },
+  "voice_status": {
+    "attached": false,
+    "ready": false,
+    "lines": 3,
+    "reason": "preparing"
+  }
 }
 ```
 
 Hosts **must** prefer `projectUrl` (camelCase) when opening a browser tab.
 `project_url` remains for snake_case clients.
 
+- `architecture` echoes the normalised values that were applied. Unknown enum
+  names fall back to defaults; the response never fails import for a private
+  host name.
+- `media.requested` counts entries in `media_urls` (up to eight). `accepted`
+  counts allowlisted HTTPS URLs. `imported` counts reserved stills. `skipped`
+  lists each rejected host with `origin_not_allowed` or `invalid_url` (host
+  only, never the full URL). `dropped` counts accepted stills that exceed the
+  scene ceiling after the storyboard is built.
+- `voice_status` reports spoken-line attachment (`attached`, `ready`, `lines`,
+  optional `reason`). Import does not block on narration synthesis; poll
+  `GET /v1/integrations/project-imports` until `voice_status.ready` is true when
+  you need playback with voice.
+
 The same `external_id` always returns that draft. A second import does not
 create a second project. `GET /v1/integrations/project-imports?external_id=`
 reads the draft and does not create one. `404` means no draft is bound yet.
+GET repeats `architecture`, `media`, and `voice_status` for bound imports.
 
 When a completed 9:16 preview exists, the body includes `preview.play_url`
 (use it as a video `src`) and `preview.download_url` (the same MP4 file).
 Otherwise `preview` is `null` and `next_call` is the exact request that
 produces the file. A preview file is a render. This API does not invent pixels
 and does not charge a download token. The host bills that (one download, one
-token, admins free).
+token, admins free). Partner preview renders are 540×960; final export still
+requires owner authentication today.
 
 GET and the preview POST also include `playback`, the center player, without
 waiting for that file. See [Studio playback](#studio-playback).
@@ -281,4 +364,4 @@ Queue scenarios live in the host. Each import should vary at least:
 F-Motion only consumes the chosen brief + media; it does not pick the scenario.
 
 Faces, Immich, and people search stay in the host. See
-[`fotium-faces-ux.md`](./fotium-faces-ux.md) for one host's UX notes.
+[`fotium-faces-ux.md`](./fotium-faces-ux.md) for one reference host's UX notes.

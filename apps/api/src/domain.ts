@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { CommandEnvelope, ProjectSnapshot, ProjectSummary } from "@f-engine/contracts";
 import type { Pool, PoolClient } from "pg";
+import type { VideoArchitecture } from "@f-engine/contracts";
 import { applyCommand, conceptsFor } from "@f-engine/reel-engine";
+import type { ExternalImportMediaReport } from "./external-import.js";
 
 export class ConflictError extends Error {
   constructor(readonly authoritativeSnapshot: ProjectSnapshot) { super("stale base revision"); }
@@ -16,6 +18,8 @@ export class ValidationError extends Error {}
 export interface HostImportBinding {
   externalId: string;
   notifyUrl?: string;
+  architecture?: VideoArchitecture;
+  media?: ExternalImportMediaReport;
 }
 
 export interface ProjectRepository {
@@ -94,7 +98,9 @@ export class ProjectService implements ProjectRepository {
   bindHostImport(ownerId: string, projectId: string, binding: HostImportBinding): void {
     this.#hostImports.set(`${ownerId}:${projectId}`, {
       externalId: binding.externalId,
-      ...(binding.notifyUrl ? { notifyUrl: binding.notifyUrl } : {})
+      ...(binding.notifyUrl ? { notifyUrl: binding.notifyUrl } : {}),
+      ...(binding.architecture ? { architecture: binding.architecture } : {}),
+      ...(binding.media ? { media: binding.media } : {})
     });
   }
 

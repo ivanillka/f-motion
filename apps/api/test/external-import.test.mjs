@@ -134,6 +134,135 @@ test("external drafts validate structured architecture and preserve distinct vis
   }).mediaUrls, nine.slice(0, 8));
 });
 
+test("external drafts read beats, lines, and order media by beat", () => {
+  const snake = parseExternalDraft({
+    external_id: "queue:beats",
+    title: "Beats",
+    beats: [
+      { text: "  First beat  ", media_url: "https://media.example.com/a.jpg", at_seconds: 0 },
+      { text: "", media_url: "https://media.example.com/b.jpg" },
+      { text: "Second", mediaUrl: "https://media.example.com/c.jpg" }
+    ],
+    media_urls: [
+      "https://media.example.com/c.jpg",
+      "https://media.example.com/a.jpg",
+      "https://media.example.com/extra.jpg"
+    ]
+  });
+  assert.deepEqual(snake.source.beats?.map(({ text }) => text), ["First beat", "Second"]);
+  assert.deepEqual(snake.mediaUrls, [
+    "https://media.example.com/a.jpg",
+    "https://media.example.com/c.jpg",
+    "https://media.example.com/extra.jpg"
+  ]);
+  assert.equal(snake.mediaRequested, 3);
+  const lines = parseExternalDraft({
+    external_id: "queue:lines",
+    title: "Lines",
+    lines: "Alpha line\n\nBeta line\n"
+  });
+  assert.deepEqual(lines.source.beats?.map(({ text }) => text), ["Alpha line", "Beta line"]);
+  const captionOnly = parseExternalDraft({
+    external_id: "queue:caption",
+    title: "Caption path",
+    caption: "Still splits on sentence boundaries. Another sentence here."
+  });
+  assert.equal(captionOnly.source.beats, undefined);
+  assert.equal(captionOnly.source.caption, "Still splits on sentence boundaries. Another sentence here.");
+});
+
+test("trusted import replies with media report, architecture, and voice status", async () => {
+  const ownerId = "11111111-1111-4111-8111-111111111111";
+  const token = "trusted-import-token-that-is-long-enough";
+  const projects = new ProjectService();
+  const assets = new Map();
+  const repository = {
+    async get(owner, project, id) {
+      const asset = assets.get(id);
+      return asset?.ownerId === owner && asset?.projectId === project ? structuredClone(asset) : undefined;
+    },
+    async insert(asset) { assets.set(asset.id, structuredClone(asset)); }
+  };
+  const store = {
+    async put() { return { etag: "etag" }; },
+    async exists() { return false; }
+  };
+  const server = createServer(createTestApp({
+    projects,
+    media: { repository, store },
+    externalImports: {
+      token,
+      ownerId,
+      webOrigin: "https://f-motion.example",
+      mediaOrigins: ["https://media.example.com"]
+    }
+  }));
+  const origin = await listen(server);
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  try {
+    const mixed = await fetch(`${origin}/api/integrations/project-imports`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        external_id: "queue:media-mix",
+        title: "Mixed origins",
+        architecture: { duration_seconds: 30, structure: "not-a-real-name", tone: "not-a-real-name" },
+        media_urls: [
+          "https://media.example.com/galleries/one.jpg",
+          "https://foreign.example.com/two.jpg"
+        ]
+      })
+    });
+    assert.equal(mixed.status, 201);
+    const mixedBody = await mixed.json();
+    assert.equal(mixedBody.media.accepted, 1);
+    assert.equal(mixedBody.media.requested, 2);
+    assert.equal(mixedBody.media.imported, 1);
+    assert.deepEqual(mixedBody.media.skipped, [{ host: "foreign.example.com", reason: "origin_not_allowed" }]);
+    assert.equal(mixedBody.architecture.durationSeconds, 30);
+    assert.equal(mixedBody.architecture.structure, "story_arc");
+    assert.equal(mixedBody.architecture.tone, "cinematic");
+    assert.ok(mixedBody.voice_status);
+    const project = projects.get(ownerId, mixedBody.project_id);
+    assert.equal(project.scenes.filter((scene) => scene.media_id).length, 1);
+
+    const beatImport = await fetch(`${origin}/api/integrations/project-imports`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        external_id: "queue:beat-scenes",
+        title: "Beat scenes",
+        beats: [
+          { text: "Opening line for the reel." },
+          { text: "Middle beat with detail." },
+          { text: "Final beat before the end." }
+        ],
+        call_to_action: "See Beat scenes."
+      })
+    });
+    assert.equal(beatImport.status, 201);
+    const beatBody = await beatImport.json();
+    const beatProject = projects.get(ownerId, beatBody.project_id);
+    assert.equal(beatProject.scenes.length, 4);
+    assert.equal(beatProject.scenes[0].caption, "Opening line for the reel.");
+    assert.equal(beatProject.scenes[1].caption, "Middle beat with detail.");
+    assert.equal(beatProject.scenes[2].caption, "Final beat before the end.");
+    assert.equal(beatProject.scenes[3].caption, "See Beat scenes.");
+
+    const read = await fetch(
+      `${origin}/api/integrations/project-imports?external_id=${encodeURIComponent("queue:media-mix")}`,
+      { headers: { authorization: `Bearer ${token}` } }
+    );
+    assert.equal(read.status, 200);
+    const readBody = await read.json();
+    assert.deepEqual(readBody.media, mixedBody.media);
+    assert.equal(readBody.architecture.structure, "story_arc");
+    assert.ok(readBody.voice_status);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test("trusted imports create one editable project and retry idempotently", async () => {
   const ownerId = "11111111-1111-4111-8111-111111111111";
   const token = "trusted-import-token-that-is-long-enough";
