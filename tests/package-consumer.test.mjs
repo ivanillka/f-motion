@@ -82,6 +82,8 @@ test("private package tarballs install and run outside the monorepo without regi
       "dist/overlay-type.js",
       "dist/photos-to-reel.d.ts",
       "dist/photos-to-reel.js",
+      "dist/render-audio-status.d.ts",
+      "dist/render-audio-status.js",
       "dist/spoken-narration.d.ts",
       "dist/spoken-narration.js",
       "package.json"

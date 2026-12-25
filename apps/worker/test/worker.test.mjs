@@ -21,7 +21,9 @@ import {
   buildRenderJob as buildRenderJobWithProfile,
   downscaleStillFile,
   inspectMedia,
+  isAudibleMeanVolume,
   probeMediaFile,
+  renderOutputAudioStatus,
   renderObjectKey,
   renderPhases,
   renderPreview as renderPreviewWithProfile,
@@ -1509,4 +1511,11 @@ test("pan travels the same fraction of the frame height on a tall still, None st
     assert.ok(Math.abs(first.x - (iw - iw / preset.panScale) / 2) < 1e-9, "tall pan keeps x centred");
   }
   assert.equal(motionFilterFor("none", media), undefined);
+});
+
+test("render output audio status stays silent for a muted mix", () => {
+  const silent = renderOutputAudioStatus(snapshot, {}, false);
+  assert.equal(silent, "silent");
+  assert.equal(isAudibleMeanVolume(-91), false);
+  assert.equal(isAudibleMeanVolume(-40), true);
 });

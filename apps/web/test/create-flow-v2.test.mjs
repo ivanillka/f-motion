@@ -9,9 +9,13 @@ import {
   generateCaptionSets,
   isCreateFlowV2Enabled,
   mapV2Motion,
+  presetArchitectureDuration,
+  purposeWithPreset,
   readCreateFlowV2Preference,
+  v2NarrationCostNote,
   writeCreateFlowV2Preference
 } from "../src/create-flow-v2-flag.ts";
+import { buildStoryboardDraft } from "@f-engine/reel-engine";
 import { pickFilesFromFileInput } from "../src/create-flow-v2-input.ts";
 
 describe("create flow v2 flag and helpers", () => {
@@ -94,6 +98,27 @@ describe("create flow v2 flag and helpers", () => {
     assert.equal(sets.length, 3);
     assert.equal(sets[0].captions.length, 5);
     assert.doesNotMatch(sets[0].captions.join(" "), /:/);
+  });
+
+  it("purposeWithPreset keeps scene count without style or length filler captions", () => {
+    const warm = V2_PRESETS.find((item) => item.id === "warm15");
+    assert.ok(warm);
+    const purpose = purposeWithPreset("Summer gallery opening", warm);
+    assert.match(purpose, /5 scenes/);
+    assert.doesNotMatch(purpose, /warm and calm/i);
+    assert.doesNotMatch(purpose, /about \d+ seconds/i);
+    assert.equal(presetArchitectureDuration(warm), 30);
+    const scenes = buildStoryboardDraft(purpose, () => "scene-id", undefined, { ownMediaCount: 0 });
+    const captions = scenes.map((scene) => scene.caption).join(" ");
+    assert.doesNotMatch(captions, /warm and calm/i);
+    assert.doesNotMatch(captions, /about 30 seconds/i);
+  });
+
+  it("v2 narration cost note counts preset scenes", () => {
+    const quick = V2_PRESETS.find((item) => item.id === "quick9");
+    assert.ok(quick);
+    assert.match(v2NarrationCostNote(quick), /about 3 spoken lines/);
+    assert.match(v2NarrationCostNote(quick), /FAL key/);
   });
 
   it("pickFilesFromFileInput keeps files when a live FileList is cleared", () => {

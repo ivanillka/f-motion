@@ -168,10 +168,22 @@ export function generateCaptionSets(sceneCount: number): Array<{ id: string; lab
   }));
 }
 
+/** Architecture duration for a preset scene count (not the on-card seconds label). */
+export function presetArchitectureDuration(preset: V2Preset): 15 | 30 | 45 {
+  if (preset.sceneCount >= 5) return 30;
+  if (preset.sceneCount >= 4) return 15;
+  return 15;
+}
+
 /** Purpose line that steers architecture toward the chosen preset. */
 export function purposeWithPreset(line: string, preset: V2Preset): string {
   const base = line.trim() || "a short reel";
-  // Engine maps durationSeconds 15→4 scenes, 30→5, else 6. Prefer scene count.
-  const planSeconds = preset.sceneCount >= 5 ? 30 : preset.sceneCount >= 4 ? 15 : 9;
-  return `${base}. ${preset.styleHint}, about ${planSeconds} seconds, ${preset.sceneCount} scenes.`.slice(0, 2000);
+  // Style and length hints stay off the purpose so they are never scene captions.
+  return `${base}. ${preset.sceneCount} scenes.`.slice(0, 2000);
+}
+
+/** One line for the Send voice toggle when narration is on. */
+export function v2NarrationCostNote(preset: V2Preset): string {
+  const lines = preset.sceneCount;
+  return `Narration uses your FAL key for about ${lines} spoken line${lines === 1 ? "" : "s"}.`;
 }

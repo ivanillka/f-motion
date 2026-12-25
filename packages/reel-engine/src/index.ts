@@ -93,6 +93,11 @@ export {
   spokenTimelineMs
 } from "./spoken-narration.js";
 export type { SpokenLineSlot, SpokenSceneTiming } from "./spoken-narration.js";
+export {
+  intendedRenderAudioKinds,
+  renderAudioStatusLabel
+} from "./render-audio-status.js";
+export type { RenderAudioKind } from "./render-audio-status.js";
 export { MOTION_PRESETS, motionTuning, motionZoomRange } from "./motion.js";
 export type { MotionTuning } from "./motion.js";
 export {

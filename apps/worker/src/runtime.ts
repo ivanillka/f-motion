@@ -32,8 +32,11 @@ import {
   downscaleStillFile,
   inspectMedia,
   MediaProbeError,
+  isAudibleMeanVolume,
+  probeAudioMeanVolume,
   probeMediaFile,
   renderObjectKey,
+  renderOutputAudioStatus,
   renderPreview,
   stillScaleTarget,
   type DetectedMedia,
@@ -645,6 +648,11 @@ export function createQueueHandlers(
           if (!await event(pool, job.jobId, "rendering", 35)) return { state: "cancelled" };
           await renderPreview(output, snapshot, signal, mediaInputs, profile);
           const measured = await probeMediaFile(output, signal, limits.probeTimeoutMs);
+          const meanVolume = measured.has_audio
+            ? await probeAudioMeanVolume(output, signal, limits.probeTimeoutMs)
+            : undefined;
+          const outputAudible = measured.has_audio === true && isAudibleMeanVolume(meanVolume);
+          const audio_status = renderOutputAudioStatus(snapshot, mediaInputs, outputAudible);
           const expectedDuration = renderPlan(snapshot, profile).scenes
             .reduce((total, scene) => total + scene.duration_ms, 0);
           if (measured.width !== profile.width || measured.height !== profile.height
@@ -682,7 +690,7 @@ export function createQueueHandlers(
                 pixel_format: measured.pixel_format,
                 audio_codec: measured.audio_codec,
                 audio_channels: measured.audio_channels,
-                audio_status: measured.has_audio ? "present" : "silent",
+                audio_status,
                 scene_count: snapshot.scenes.length,
                 kind,
                 render_profile: profile,
