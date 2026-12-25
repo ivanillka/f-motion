@@ -32,6 +32,9 @@ export function CreateFlowV2Brief(props: {
   onDropFiles: (files: FileList | File[]) => void;
   onRemoveFile: (index: number) => void;
   onSend: () => void;
+  narrationOn: boolean;
+  onNarrationOn: (value: boolean) => void;
+  narrationNote: string;
   fileInputRef: RefObject<HTMLInputElement | null>;
 }): ReactNode {
   const connected = sourcesRowConnectors(props.sources);
@@ -130,6 +133,16 @@ export function CreateFlowV2Brief(props: {
             }
           }}
         />
+        <label className="settings-toggle v2-narration-toggle">
+          <input
+            type="checkbox"
+            checked={props.narrationOn}
+            disabled={props.busy}
+            onChange={(event) => props.onNarrationOn(event.target.checked)}
+          />
+          Voice
+        </label>
+        {props.narrationOn ? <p className="crop-hint v2-narration-note">{props.narrationNote}</p> : null}
         <button type="submit" disabled={props.busy || (!props.composer.trim() && !props.pendingFiles.length)}>Send</button>
       </form>
     </section>
@@ -330,7 +343,9 @@ export function CreateFlowV2Export(props: {
   aspect: "reel" | "desktop";
   onAspect: (value: "reel" | "desktop") => void;
   durationLabel: string;
+  audioStatusLabel: string;
   voiceOn: boolean;
+  voiceToggleDisabled: boolean;
   onVoiceOn: (value: boolean) => void;
   enabled: boolean;
   busy: boolean;
@@ -350,8 +365,14 @@ export function CreateFlowV2Export(props: {
         </label>
       </fieldset>
       <p>Duration · {props.durationLabel}</p>
+      <p>Audio · {props.audioStatusLabel}</p>
       <label className="settings-toggle">
-        <input type="checkbox" checked={props.voiceOn} onChange={(event) => props.onVoiceOn(event.target.checked)} />
+        <input
+          type="checkbox"
+          checked={props.voiceOn}
+          disabled={props.voiceToggleDisabled || props.busy}
+          onChange={(event) => props.onVoiceOn(event.target.checked)}
+        />
         Voice on
       </label>
       <p className="crop-hint">what you see is what renders</p>

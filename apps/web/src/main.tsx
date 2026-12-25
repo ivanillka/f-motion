@@ -40,6 +40,8 @@ import {
   focusFromPoint,
   formatPlayTime,
   livePlayhead,
+  intendedRenderAudioKinds,
+  renderAudioStatusLabel,
   spokenMixKey,
   spokenNarrationReady,
   voiceoverPlayback,
@@ -140,8 +142,10 @@ import {
   generateCaptionSets,
   isCreateFlowV2Enabled,
   mapV2Motion,
+  presetArchitectureDuration,
   purposeWithPreset,
   v2MotionFromBrief,
+  v2NarrationCostNote,
   writeCreateFlowV2Preference,
   type ReelStylePreset,
   type V2MotionChoice,
@@ -494,6 +498,7 @@ export function App() {
   const [v2GeneratedCaptions, setV2GeneratedCaptions] = useState<string[]>([]);
   const [v2ReelStyle, setV2ReelStyle] = useState<ReelStylePreset>("clean");
   const [v2ClosingQuestion, setV2ClosingQuestion] = useState("");
+  const [v2NarrationOn, setV2NarrationOn] = useState(false);
   const [v2VoiceOn, setV2VoiceOn] = useState(true);
   const [v2MusicOn, setV2MusicOn] = useState(true);
   const [connectorPrefs, setConnectorPrefs] = useState<Record<string, Partial<ConnectorRuntimeState>>>({
@@ -1360,7 +1365,7 @@ export function App() {
         const importedId = importedProjectRef.current;
         try {
           const { project: imported } = await api.getProject(importedId);
-          const opened = await attachSpokenVoice(imported);
+          const opened = await maybeAttachSpokenVoice(imported);
           setProject(opened);
           localStorage.setItem("fengine-project", opened.id);
           forgetIntake();
@@ -1391,6 +1396,7 @@ export function App() {
       const wantAnimateStills = animateStills
         && falReady
         && countStillFiles(pendingFiles) > 0;
+      const v2Preset = V2_PRESETS.find((item) => item.id === v2PresetId) ?? V2_PRESETS[0]!;
       const { craft } = await generateReelSession(api, {
         purpose: brief.purpose,
         skipPool: pendingFiles.length === 0,
@@ -1401,7 +1407,7 @@ export function App() {
           label: file.name
         })),
         mediaSourcePref,
-        durationSeconds: plan.durationSeconds,
+        durationSeconds: createFlowV2 ? presetArchitectureDuration(v2Preset) : plan.durationSeconds,
         animateStills: wantAnimateStills
       });
       const current = await materializeReelProject(craft, brief);
@@ -1444,7 +1450,7 @@ export function App() {
       // A photo the plan left without words still gets its own description.
       scenes: withPhotoCaptions(scenesFromReelCraft(craft), photoNotes, brief.purpose)
     });
-    updated = await attachSpokenVoice(updated);
+    updated = await maybeAttachSpokenVoice(updated);
     setSceneMedia({});
     applyProject(updated);
     setActiveSceneId(updated.scenes[0]?.id ?? "");
@@ -1612,7 +1618,7 @@ export function App() {
         ...(mediaGlance ? { media_glance: mediaGlance } : {})
       });
     }
-    current = await attachSpokenVoice(current);
+    current = await maybeAttachSpokenVoice(current);
     applyProject(current);
     setActiveSceneId(current.scenes[0]?.id ?? "");
     if (current.brief.voiceover?.media_id) {
@@ -1744,7 +1750,7 @@ export function App() {
     setStatus("Opening draft…");
     try {
       const found = await api.getProject(projectId);
-      const opened = await attachSpokenVoice(found.project);
+      const opened = await maybeAttachSpokenVoice(found.project);
       if (transition !== mediaTransition.current) return false;
       setProject(opened);
       setActiveSceneId(opened.scenes[0]?.id ?? "");
@@ -1993,6 +1999,28 @@ export function App() {
       setStatus(spokenVoiceFailure(error));
       return snapshot;
     }
+  }
+
+  /** v2 Send keeps narration off unless the owner opted in on the brief screen. */
+  async function maybeAttachSpokenVoice(snapshot: ProjectSnapshot): Promise<ProjectSnapshot> {
+    if (createFlowV2 && !v2NarrationOn) return snapshot;
+    return attachSpokenVoice(snapshot);
+  }
+
+  function sceneClipHasAudio(scene: Scene): boolean {
+    if (!scene.media_id) return false;
+    const media = sceneMedia[scene.media_id];
+    const type = media?.detected?.type ?? "";
+    if (type.startsWith("image/")) return false;
+    return media?.detected?.has_audio === true;
+  }
+
+  function projectAudioStatusLabel(audible = true): string {
+    if (!project) return "silent";
+    return renderAudioStatusLabel(
+      intendedRenderAudioKinds(project, sceneClipHasAudio),
+      audible
+    );
   }
 
   async function saveVoiceover(voiceover: Voiceover | null) {
@@ -4292,6 +4320,7 @@ export function App() {
   }, [livePlaying, voiceoverUrl, voiceover?.level, voiceover?.offset_ms, bedSeek]);
   useEffect(() => {
     if (step !== "editor" || !project) return;
+    if (createFlowV2 && !v2NarrationOn) return;
     const voice = project.brief.voiceover;
     if (!spokenScriptKey || !voice?.spoken_key || voice.spoken_key === spokenScriptKey) return;
     let cancelled = false;
@@ -4311,7 +4340,7 @@ export function App() {
       }
     })();
     return () => { cancelled = true; };
-  }, [api, step, project, spokenScriptKey]);
+  }, [api, createFlowV2, step, project, spokenScriptKey, v2NarrationOn]);
   useEffect(() => {
     if (!recording) return;
     const started = Date.now();
@@ -4670,6 +4699,9 @@ export function App() {
         onDropFiles={addPendingFiles}
         onRemoveFile={(index) => setPendingFiles((current) => current.filter((_, item) => item !== index))}
         onSend={sendCreateFlowV2}
+        narrationOn={v2NarrationOn}
+        onNarrationOn={setV2NarrationOn}
+        narrationNote={v2NarrationCostNote(V2_PRESETS.find((item) => item.id === v2PresetId) ?? V2_PRESETS[0]!)}
         fileInputRef={createUploadV2}
       />
     )}
@@ -5460,8 +5492,16 @@ export function App() {
                 setOutputFrame(value === "desktop" ? "desktop" : "reel");
               }}
               durationLabel={formatPlayTime(playhead.totalMs)}
-              voiceOn={v2VoiceOn}
-              onVoiceOn={setV2VoiceOn}
+              audioStatusLabel={projectAudioStatusLabel()}
+              voiceOn={Boolean(voiceover)}
+              voiceToggleDisabled={!voiceover}
+              onVoiceOn={(on) => {
+                if (on) {
+                  setVoiceOpen(true);
+                  return;
+                }
+                if (voiceover && !busy) void saveVoiceover(null);
+              }}
               enabled={project.scenes.every((scene) =>
                 scenePictureReady(scene.media_id, sceneMedia) || Boolean(sceneEmptyReasons[scene.id]))}
               busy={busy}

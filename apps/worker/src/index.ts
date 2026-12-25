@@ -33,6 +33,8 @@ import {
   sceneMediaHasOwnText,
   photoFitTarget,
   RENDER_FPS,
+  intendedRenderAudioKinds,
+  renderAudioStatusLabel,
   renderPlan,
   spokenWordsForCues,
   VOICEOVER_DUCK,
@@ -284,6 +286,58 @@ export async function probeMediaFile(
   if (audio?.codec_name) detected.audio_codec = audio.codec_name;
   if (Number.isInteger(audio?.channels) && (audio?.channels ?? 0) > 0) detected.audio_channels = audio?.channels;
   return detected;
+}
+
+/** ponytail: fixed dB floor; upgrade to per-codec calibration if false negatives appear. */
+export const AUDIO_AUDIBLE_MEAN_DB = -60;
+
+export function isAudibleMeanVolume(meanDb: number | undefined): boolean {
+  return typeof meanDb === "number" && Number.isFinite(meanDb) && meanDb > AUDIO_AUDIBLE_MEAN_DB;
+}
+
+export async function probeAudioMeanVolume(
+  path: string,
+  signal?: AbortSignal,
+  timeoutMs = defaultMediaLimits.probeTimeoutMs
+): Promise<number | undefined> {
+  if (signal?.aborted) throw new MediaProbeError("aborted");
+  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) throw new MediaProbeError("failed");
+  const stderr = await new Promise<string>((resolve, reject) => {
+    const child = spawn(ffmpegPath(), ["-i", path, "-af", "volumedetect", "-f", "null", "-"], {
+      stdio: ["ignore", "ignore", "pipe"],
+      signal
+    });
+    let output = "";
+    let spawnFailed = false;
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => { output += chunk; });
+    child.once("error", () => { spawnFailed = true; });
+    child.once("close", (code) => {
+      if (spawnFailed || code !== 0) reject(new MediaProbeError("failed"));
+      else resolve(output);
+    });
+  });
+  const match = stderr.match(/mean_volume:\s*(-?[\d.]+)/u);
+  return match ? Number(match[1]) : undefined;
+}
+
+export function sceneClipHasRenderAudio(
+  scene: Scene,
+  mediaInputs: Record<string, MediaInput>
+): boolean {
+  if (!scene.media_id || scene.audio_level <= 0) return false;
+  return mediaInputs[scene.media_id]?.hasAudio === true;
+}
+
+export function renderOutputAudioStatus(
+  snapshot: ProjectSnapshot,
+  mediaInputs: Record<string, MediaInput>,
+  outputAudible: boolean
+): string {
+  return renderAudioStatusLabel(
+    intendedRenderAudioKinds(snapshot, (scene: Scene) => sceneClipHasRenderAudio(scene, mediaInputs)),
+    outputAudible
+  );
 }
 
 export function renderObjectKey(projectId: string, revision: number) {

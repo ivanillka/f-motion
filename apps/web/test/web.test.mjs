@@ -140,6 +140,8 @@ test("required recovery, accessibility, and preview language is present", async 
   const v2Ui = await readFile(new URL("../src/create-flow-v2-ui.tsx", import.meta.url), "utf8");
   assert.match(v2Ui, /data-create-flow="v2"/);
   assert.match(v2Ui, /One line for this reel/);
+  assert.match(v2Ui, /v2-narration-toggle/);
+  assert.match(v2Ui, /Audio ·/);
   assert.doesNotMatch(v2Ui, /Keyless|Lower third|Mark size|images made with AI/i);
   assert.match(source, /This shot is AI footage/);
   assert.match(source, /This shot is a diagram/);
@@ -366,7 +368,8 @@ test("draft media hydration replaces project-scoped stock, upload, reopen, and f
     const source = await readFile(new URL("../src/main.tsx", import.meta.url), "utf8");
     assert.match(source, /setSceneMedia\(\{\}\);\s+setStatus\("Opening draft/);
     assert.match(source, /setStatus\(hydrationFailed \? "Draft media details could not be loaded\."/);
-    assert.match(source, /attachSpokenVoice\(found\.project\)/);
+    assert.match(source, /maybeAttachSpokenVoice\(found\.project\)/);
+    assert.match(source, /createFlowV2 && !v2NarrationOn/);
     assert.match(source, /\/spoken-narration/);
     const play = source.slice(source.indexOf("function playLivePreview"), source.indexOf("function pauseLivePreview"));
     assert.doesNotMatch(play, /spoken-narration/);

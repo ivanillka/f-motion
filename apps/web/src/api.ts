@@ -23,6 +23,8 @@ import {
   resolveSceneMediaIntent,
   sceneMediaIntent,
   setMediaIntentAdapter,
+  intendedRenderAudioKinds,
+  renderAudioStatusLabel,
   spokenMixKey,
   spokenNarrationReady,
   spokenWordIndex,
@@ -55,7 +57,7 @@ import {
   type VideoArchitecture
 } from "@f-engine/reel-engine";
 
-export { beatMs, clampBpm, spokenMixKey, spokenNarrationReady };
+export { beatMs, clampBpm, intendedRenderAudioKinds, renderAudioStatusLabel, spokenMixKey, spokenNarrationReady };
 export {
   MAX_STORYBOARD_SCENES,
   parseBeatPattern,
@@ -164,6 +166,7 @@ export interface SceneMediaView {
     width?: number;
     height?: number;
     duration_ms?: number;
+    has_audio?: boolean;
   };
   attribution?: {
     source: "Pexels" | "Civitai" | "Mixkit";
