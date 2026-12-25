@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { registerMediaIntentAdapter } from "./media-intent-adapter";
-import { livePreviewFrame, overlayStyle } from "./live-preview";
+import { livePreviewFrame, overlayStyle, cardRunStyle, cardStageStyle } from "./live-preview";
 import {
   ApiClient,
   ApiResponseError,
@@ -126,8 +126,14 @@ import {
   isReadyPictureMedia,
   pictureMediaForFill,
   reservedAudioMediaIds,
-  scenePictureReady
+  scenePictureReady,
+  sceneVisualReady
 } from "./picture-media";
+import {
+  isCardSceneKind,
+  sceneKindOf,
+  type SceneKind
+} from "@f-engine/contracts";
 import { DEFAULT_CONNECTORS } from "./connectors/defaults";
 import {
   createConnectorRegistry,
@@ -1781,6 +1787,8 @@ export function App() {
 
   async function handleV2SceneAction(sceneId: string, action: ScenePictureAction) {
     if (!project) return;
+    const target = project.scenes.find((item) => item.id === sceneId);
+    if (target && isCardSceneKind(sceneKindOf(target))) return;
     if (action.kind === "leave_empty") {
       setSceneEmptyReasons((current) => ({ ...current, [sceneId]: "owner_left_empty" }));
       clearSceneSearchProgress(sceneId);
@@ -1966,6 +1974,43 @@ export function App() {
     keepIntake();
     setPendingFiles((current) => [...current, ...accepted].slice(0, 8));
     setStatus("");
+  }
+
+  function clearExplainerCardFields(scene: Scene): Scene {
+    const next = { ...scene };
+    delete next.card_heading;
+    delete next.card_body;
+    delete next.code_text;
+    delete next.code_lang;
+    delete next.code_highlight_line;
+    delete next.terminal_command;
+    delete next.terminal_output;
+    delete next.bullet_items;
+    delete next.cta_line;
+    delete next.cta_small_print;
+    return next;
+  }
+
+  async function saveV2ExplainerScene(sceneId: string, build: (scene: Scene) => Scene) {
+    const scene = project?.scenes.find(({ id }) => id === sceneId);
+    if (!project || !scene) return;
+    const next = build(clearExplainerCardFields(scene));
+    setProject({ ...project, scenes: project.scenes.map((item) => item.id === sceneId ? next : item) });
+    setStatus("Saving…");
+    try {
+      const updated = await api.command(project.id, project.revision, "update_scene", { scene: next });
+      applyProject(updated);
+      setStatus("✓ All changes saved");
+    } catch (error) {
+      if (error instanceof ApiResponseError && error.status === 409) {
+        openConflict(error.body.authoritative_snapshot as unknown as ProjectSnapshot, {
+          sceneId,
+          operation: "scene edits"
+        });
+        return;
+      }
+      setStatus("Scene changes could not be saved.");
+    }
   }
 
   async function saveScenePatch(sceneId: string, patch: Partial<Scene>) {
@@ -4130,12 +4175,13 @@ export function App() {
     setCtaDraft(project?.brief.cta ?? "");
   }, [project?.id, project?.brief.cta]);
   const allScenesHaveMedia = Boolean(project?.scenes.length && project.scenes.every((scene) =>
-    scenePictureReady(scene.media_id, sceneMedia)));
+    sceneVisualReady(scene, sceneMedia)));
   const allScenesHavePreview = Boolean(project?.scenes.length && project.scenes.every((scene) =>
-    scenePictureReady(scene.media_id, sceneMedia) && scenePreviewUrl(sceneMedia[scene.media_id!])));
+    sceneVisualReady(scene, sceneMedia)
+    && (isCardSceneKind(sceneKindOf(scene)) || scenePreviewUrl(sceneMedia[scene.media_id!]))));
   const v2ExportBlockingOrders = project
     ? project.scenes
-      .filter((scene) => !scenePictureReady(scene.media_id, sceneMedia) && !sceneEmptyReasonFor(scene))
+      .filter((scene) => !sceneVisualReady(scene, sceneMedia) && !sceneEmptyReasonFor(scene))
       .map((scene) => scene.order + 1)
     : [];
   const v2ExportHint = v2ExportDisabledHint(v2ExportBlockingOrders);
@@ -5150,7 +5196,7 @@ export function App() {
       <div className="studio-board">
       <nav className="scene-strip" aria-label="Storyboard scenes">{project.scenes.map((scene) => {
         const media = scene.media_id ? sceneMedia[scene.media_id] : undefined;
-        const pictureReady = scenePictureReady(scene.media_id, sceneMedia);
+        const pictureReady = sceneVisualReady(scene, sceneMedia);
         const notPicture = Boolean(
           media
           && media.state === "ready"
@@ -5253,14 +5299,40 @@ export function App() {
             onPointerUp={endPreviewPan}
             onPointerCancel={endPreviewPan}
           >
-        {previewUrl && (previewContain ? (
+        {previewSeek?.card ? (
+          <span className="explainer-card-stage" style={cardStageStyle(previewSeek.card)}>
+            {previewSeek.card.runs.filter((run) => run.text || run.boxed).map((run, index) =>
+              <span
+                key={`${run.role}:${index}`}
+                className={`explainer-card-run role-${run.role}${run.highlight ? " is-highlight" : ""}`}
+                style={cardRunStyle(previewSeek.card!, run)}
+              >{run.text.replace(/\\N/gu, "\n")}</span>)}
+            {previewSeek.card.caption ? (
+              <span
+                className="explainer-card-caption"
+                style={cardRunStyle(previewSeek.card, {
+                  text: previewSeek.card.caption.text,
+                  x: previewSeek.card.caption.x,
+                  y: previewSeek.card.caption.y,
+                  width: previewSeek.card.caption.width,
+                  height: previewSeek.card.caption.height,
+                  fontSize: previewSeek.card.caption.fontSize,
+                  align: previewSeek.card.caption.align,
+                  role: "body"
+                })}
+              >{previewSeek.card.caption.text}</span>
+            ) : null}
+          </span>
+        ) : null}
+        {!previewSeek?.card && previewUrl && (previewContain ? (
           <>
             <span className="preview-fit-backdrop" aria-hidden="true">{previewMediaNode(true)}</span>
             <span className="preview-fit-picture">{previewMediaNode(false)}</span>
           </>
         ) : previewMediaNode(true))}
-        {previewMedia && !previewUrl && <span className="media-placeholder">{previewMedia.state === "ready" ? "Preview unavailable" : "Media processing…"}</span>}
-            {!previewMedia && <span className="media-placeholder">Choose stock or upload media</span>}
+        {!previewSeek?.card && previewMedia && !previewUrl && <span className="media-placeholder">{previewMedia.state === "ready" ? "Preview unavailable" : "Media processing…"}</span>}
+            {!previewSeek?.card && !previewMedia && !isCardSceneKind(sceneKindOf(previewScene ?? activeScene))
+              ? <span className="media-placeholder">Choose stock or upload media</span> : null}
             {activePreparing && !livePlaying ? (
               <span className="preview-preparing" aria-live="polite">
                 {activeVideoPreparing ? "Animating this still…" : "Generating a still…"}
@@ -5277,7 +5349,7 @@ export function App() {
                 aria-hidden="true"
               />
             ) : null}
-            {(overlayHeadline || overlayLine) ? (
+            {!previewSeek?.card && (overlayHeadline || overlayLine) ? (
               <div className={`caption-burn look-${overlayLook} overlay-${overlayPlace}${overlayGhost ? " is-ghost" : ""}`} style={previewTypeStyle}>
                 {overlayHeadline ? <strong className="overlay-title">{overlayHeadline}</strong> : null}
                 {overlayLine ? (
@@ -5617,7 +5689,8 @@ export function App() {
 
         <div className="scene-controls">
           <h2>Scene {activeSceneNumber}</h2>
-          {createFlowV2 && !scenePictureReady(activeScene.media_id, sceneMedia) && !activeEmptyReason && (
+          {createFlowV2 && !isCardSceneKind(sceneKindOf(activeScene))
+            && !scenePictureReady(activeScene.media_id, sceneMedia) && !activeEmptyReason && (
             <CreateFlowV2SceneActions
               actions={v2SceneActionsFromRegistry(connectorViews())}
               busy={busy}
@@ -5626,13 +5699,86 @@ export function App() {
           )}
           {createFlowV2 && (
             <CreateFlowV2SceneDrawer
+              kind={sceneKindOf(activeScene)}
               caption={activeScene.caption}
               mediaHasOwnText={activeScene.media_has_own_text === true}
+              cardHeading={activeScene.card_heading ?? ""}
+              cardBody={activeScene.card_body ?? ""}
+              codeText={activeScene.code_text ?? ""}
+              codeLang={activeScene.code_lang ?? ""}
+              codeHighlightLine={activeScene.code_highlight_line ? String(activeScene.code_highlight_line) : ""}
+              terminalCommand={activeScene.terminal_command ?? ""}
+              terminalOutput={activeScene.terminal_output ?? ""}
+              bulletItems={(activeScene.bullet_items ?? []).join("\n")}
+              ctaLine={activeScene.cta_line ?? ""}
+              ctaSmallPrint={activeScene.cta_small_print ?? ""}
               motion={v2MotionFromBrief(project.brief)}
               durationSec={activeScene.duration_ms / 1000}
               busy={busy}
+              onKind={(kind) => void saveV2ExplainerScene(activeScene.id, (scene) => {
+                const base = clearExplainerCardFields(scene);
+                if (kind === "picture") {
+                  delete base.kind;
+                  return base;
+                }
+                delete base.media_id;
+                return { ...base, kind };
+              })}
               onCaption={(value) => void saveScenePatch(activeScene.id, { caption: value })}
               onMediaHasOwnText={(value) => void saveScenePatch(activeScene.id, { media_has_own_text: value })}
+              onCardHeading={(value) => void saveV2ExplainerScene(activeScene.id, (scene) => ({
+                ...scene,
+                kind: "title",
+                card_heading: value.trim()
+              }))}
+              onCardBody={(value) => void saveV2ExplainerScene(activeScene.id, (scene) => ({
+                ...scene,
+                kind: "title",
+                card_body: value.trim() || undefined
+              }))}
+              onCodeText={(value) => void saveV2ExplainerScene(activeScene.id, (scene) => ({
+                ...scene,
+                kind: "code",
+                code_text: value
+              }))}
+              onCodeLang={(value) => void saveV2ExplainerScene(activeScene.id, (scene) => ({
+                ...scene,
+                kind: "code",
+                code_lang: value.trim() || undefined
+              }))}
+              onCodeHighlightLine={(value) => void saveV2ExplainerScene(activeScene.id, (scene) => {
+                const line = Number(value);
+                return {
+                  ...scene,
+                  kind: "code",
+                  code_highlight_line: Number.isInteger(line) && line > 0 ? line : undefined
+                };
+              })}
+              onTerminalCommand={(value) => void saveV2ExplainerScene(activeScene.id, (scene) => ({
+                ...scene,
+                kind: "terminal",
+                terminal_command: value.trim()
+              }))}
+              onTerminalOutput={(value) => void saveV2ExplainerScene(activeScene.id, (scene) => ({
+                ...scene,
+                kind: "terminal",
+                terminal_output: value.trim() || undefined
+              }))}
+              onBulletItems={(value) => void saveV2ExplainerScene(activeScene.id, (scene) => ({
+                ...scene,
+                kind: "bullets",
+                bullet_items: value.split("\n").map((line) => line.trim()).filter(Boolean)
+              }))}
+              onCtaLine={(value) => void saveV2ExplainerScene(activeScene.id, (scene) => ({
+                ...scene,
+                kind: "cta",
+                cta_line: value.trim()
+              }))}
+              onCtaSmallPrint={(value) => void saveV2ExplainerScene(activeScene.id, (scene) => ({
+                ...scene,
+                kind: "cta",
+                cta_small_print: value.trim() || undefined
+              }))}
               onMotion={(choice: V2MotionChoice) => {
                 const mapped = mapV2Motion(choice);
                 void saveScenePatch(activeScene.id, { motion: mapped.motion });

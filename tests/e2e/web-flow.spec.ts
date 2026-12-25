@@ -2731,6 +2731,28 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   await page.screenshot({ path: testInfo.outputPath("title-390.png") });
 });
 
+test("v2 title card previews without media and passes project check", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInDefaultCreate(page);
+  await page.getByRole("button", { name: "Create new video" }).click();
+  await page.getByPlaceholder(/topic|brief|story/i).fill("explainer card smoke");
+  await page.getByRole("button", { name: /send|make/i }).click();
+  await expect(page.getByRole("navigation", { name: /scene/i })).toBeVisible({ timeout: 60_000 });
+  const projectId = await page.evaluate(() => {
+    const match = location.pathname.match(/\/studio\/([^/]+)/);
+    return match?.[1] ?? "";
+  });
+  expect(projectId).not.toBe("");
+  await page.locator("#v2-kind").selectOption("title");
+  await page.locator("#v2-card-heading").fill("Card heading e2e");
+  await expect(page.locator(".explainer-card-run.role-headline")).toContainText("Card heading e2e");
+  const check = await page.evaluate(async (id) => {
+    const response = await fetch(`/api/projects/${id}/check`);
+    return response.json() as Promise<{ errors: { code: string }[] }>;
+  }, projectId);
+  expect(check.errors).toEqual([]);
+});
+
 test("classic create keeps the media sources strip in the header", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);

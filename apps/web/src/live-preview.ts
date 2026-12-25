@@ -7,7 +7,10 @@ import {
   seekSceneVisual,
   type OverlayFace,
   type SeekOverlayLayout,
-  type SeekVisual
+  type SeekVisual,
+  type ExplainerCardLayout,
+  type CardTextRun,
+  CARD_SCENE_FILL
 } from "@f-engine/reel-engine";
 
 /**
@@ -115,6 +118,31 @@ function placeVars(
  * `hasTitle` and `hasCaption` say which lines are on screen, because the export
  * only stacks the two apart when both exist.
  */
+function cqw(layout: ExplainerCardLayout, units: number): string {
+  return `${Number(((units / layout.playRes.width) * 100).toFixed(4))}cqw`;
+}
+
+/** Inline style for one card run, positioned like the export ASS layout. */
+export function cardRunStyle(layout: ExplainerCardLayout, run: CardTextRun): Record<string, string> {
+  const roleClass = run.role;
+  const align = run.align === 8 ? "center" : "left";
+  return {
+    left: cqw(layout, run.x),
+    top: cqw(layout, run.y),
+    width: cqw(layout, run.width),
+    minHeight: cqw(layout, run.height),
+    fontSize: cqw(layout, run.fontSize),
+    textAlign: align,
+    ["--card-role" as string]: roleClass,
+    ...(run.highlight ? { color: "#e8b86d" } : {}),
+    ...(run.boxed ? { background: "rgba(50, 50, 50, 0.62)", padding: cqw(layout, 12) } : {})
+  };
+}
+
+export function cardStageStyle(layout: ExplainerCardLayout): Record<string, string> {
+  return { background: CARD_SCENE_FILL };
+}
+
 export function overlayStyle(
   layout: SeekOverlayLayout,
   hasTitle: boolean,

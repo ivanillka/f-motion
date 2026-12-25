@@ -17,6 +17,7 @@ import {
   type V2PresetId
 } from "./create-flow-v2-flag";
 import { pickFilesFromFileInput } from "./create-flow-v2-input";
+import { sceneKinds, type SceneKind } from "@f-engine/contracts";
 
 export function CreateFlowV2Brief(props: {
   busy: boolean;
@@ -190,21 +191,114 @@ export function CreateFlowV2SceneActions(props: {
   );
 }
 
+const KIND_LABELS: Record<SceneKind, string> = {
+  picture: "Picture",
+  title: "Title",
+  code: "Code",
+  terminal: "Terminal",
+  bullets: "Bullets",
+  cta: "CTA"
+};
+
 export function CreateFlowV2SceneDrawer(props: {
+  kind: SceneKind;
   caption: string;
   mediaHasOwnText: boolean;
+  cardHeading: string;
+  cardBody: string;
+  codeText: string;
+  codeLang: string;
+  codeHighlightLine: string;
+  terminalCommand: string;
+  terminalOutput: string;
+  bulletItems: string;
+  ctaLine: string;
+  ctaSmallPrint: string;
   motion: V2MotionChoice;
   durationSec: number;
   busy: boolean;
+  onKind: (value: SceneKind) => void;
   onCaption: (value: string) => void;
   onMediaHasOwnText: (value: boolean) => void;
+  onCardHeading: (value: string) => void;
+  onCardBody: (value: string) => void;
+  onCodeText: (value: string) => void;
+  onCodeLang: (value: string) => void;
+  onCodeHighlightLine: (value: string) => void;
+  onTerminalCommand: (value: string) => void;
+  onTerminalOutput: (value: string) => void;
+  onBulletItems: (value: string) => void;
+  onCtaLine: (value: string) => void;
+  onCtaSmallPrint: (value: string) => void;
   onMotion: (value: V2MotionChoice) => void;
   onDuration: (sec: number) => void;
   onReadAloud: () => void;
 }): ReactNode {
+  const card = props.kind !== "picture";
   return (
     <div className="v2-scene-drawer" data-create-flow="v2-drawer">
-      <label htmlFor="v2-caption">Caption
+      <label htmlFor="v2-kind">Scene kind
+        <select
+          id="v2-kind"
+          value={props.kind}
+          disabled={props.busy}
+          onChange={(event) => props.onKind(event.target.value as SceneKind)}
+        >
+          {sceneKinds.map((kind) =>
+            <option key={kind} value={kind}>{KIND_LABELS[kind]}</option>)}
+        </select>
+      </label>
+      {props.kind === "title" ? <>
+        <label htmlFor="v2-card-heading">Heading
+          <input id="v2-card-heading" value={props.cardHeading} maxLength={80} disabled={props.busy}
+            onChange={(event) => props.onCardHeading(event.target.value)} />
+        </label>
+        <label htmlFor="v2-card-body">Body
+          <textarea id="v2-card-body" value={props.cardBody} maxLength={240} rows={2} disabled={props.busy}
+            onChange={(event) => props.onCardBody(event.target.value)} />
+        </label>
+      </> : null}
+      {props.kind === "code" ? <>
+        <label htmlFor="v2-code">Code
+          <textarea id="v2-code" value={props.codeText} maxLength={2000} rows={4} disabled={props.busy}
+            onChange={(event) => props.onCodeText(event.target.value)} />
+        </label>
+        <label htmlFor="v2-code-lang">Language (optional)
+          <input id="v2-code-lang" value={props.codeLang} maxLength={40} disabled={props.busy}
+            onChange={(event) => props.onCodeLang(event.target.value)} />
+        </label>
+        <label htmlFor="v2-code-line">Highlight line (optional)
+          <input id="v2-code-line" value={props.codeHighlightLine} type="number" min={1} disabled={props.busy}
+            onChange={(event) => props.onCodeHighlightLine(event.target.value)} />
+        </label>
+      </> : null}
+      {props.kind === "terminal" ? <>
+        <label htmlFor="v2-terminal-cmd">Command
+          <input id="v2-terminal-cmd" value={props.terminalCommand} maxLength={240} disabled={props.busy}
+            onChange={(event) => props.onTerminalCommand(event.target.value)} />
+        </label>
+        <label htmlFor="v2-terminal-out">Output lines
+          <textarea id="v2-terminal-out" value={props.terminalOutput} maxLength={2000} rows={3} disabled={props.busy}
+            onChange={(event) => props.onTerminalOutput(event.target.value)} />
+        </label>
+      </> : null}
+      {props.kind === "bullets" ? (
+        <label htmlFor="v2-bullets">Items (one per line)
+          <textarea id="v2-bullets" value={props.bulletItems} maxLength={960} rows={4} disabled={props.busy}
+            onChange={(event) => props.onBulletItems(event.target.value)} />
+        </label>
+      ) : null}
+      {props.kind === "cta" ? <>
+        <label htmlFor="v2-cta-line">Line
+          <input id="v2-cta-line" value={props.ctaLine} maxLength={80} disabled={props.busy}
+            onChange={(event) => props.onCtaLine(event.target.value)} />
+        </label>
+        <label htmlFor="v2-cta-fine">Small print
+          <input id="v2-cta-fine" value={props.ctaSmallPrint} maxLength={120} disabled={props.busy}
+            onChange={(event) => props.onCtaSmallPrint(event.target.value)} />
+        </label>
+      </> : null}
+      <label htmlFor="v2-caption">{card ? "Caption under card (optional)" : "Caption"}
         <textarea
           id="v2-caption"
           value={props.caption}
@@ -215,15 +309,17 @@ export function CreateFlowV2SceneDrawer(props: {
           onBlur={(event) => props.onCaption(event.target.value.trim())}
         />
       </label>
-      <label className="settings-toggle">
-        <input
-          type="checkbox"
-          checked={props.mediaHasOwnText}
-          disabled={props.busy}
-          onChange={(event) => props.onMediaHasOwnText(event.target.checked)}
-        />
-        Media has its own text
-      </label>
+      {!card ? (
+        <label className="settings-toggle">
+          <input
+            type="checkbox"
+            checked={props.mediaHasOwnText}
+            disabled={props.busy}
+            onChange={(event) => props.onMediaHasOwnText(event.target.checked)}
+          />
+          Media has its own text
+        </label>
+      ) : null}
       <fieldset className="v2-motion">
         <legend>Motion</legend>
         {([

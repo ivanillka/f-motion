@@ -4,6 +4,12 @@ import type {
   ProjectSnapshot,
   Scene
 } from "@f-engine/contracts";
+import {
+  isCardSceneKind,
+  sceneCardContentReady,
+  sceneKindOf,
+  sceneNeedsMedia
+} from "@f-engine/contracts";
 import { brandMarkLayout } from "./brand-mark.js";
 import {
   OVERLAY_DEFAULT_MARGIN_V,
@@ -19,6 +25,7 @@ import {
   type OverlayTextFit
 } from "./overlay-type.js";
 import { layoutSceneCaption, sceneMediaHasOwnText } from "./overlay-caption-layout.js";
+import { layoutExplainerCard } from "./overlay-card-layout.js";
 import { SPOKEN_TAKE_PAD_MS } from "./spoken-narration.js";
 import { cuesForScene, spokenWordsForCues } from "./index.js";
 
@@ -251,6 +258,7 @@ function overlaps(
 
 
 function checkMedia(scene: Scene, facts: CheckFacts, errors: CheckIssue[]): void {
+  if (!sceneNeedsMedia(scene)) return;
   if (!scene.media_id) {
     errors.push(issue("media_missing", "This scene has no picture yet.", scene));
     return;
@@ -296,6 +304,16 @@ function checkScene(
 
   checkMedia(scene, facts, errors);
 
+  if (isCardSceneKind(sceneKindOf(scene))) {
+    if (!sceneCardContentReady(scene)) {
+      errors.push(issue("caption_empty", "Add the text this card needs.", scene));
+    }
+    const laid = layoutExplainerCard({ scene });
+    if (laid && !laid.insideSafe) {
+      errors.push(issue("overlay_overflow", "Card text does not fit the safe area.", scene));
+    }
+  }
+
   if (look === "spoken" && !caption) {
     errors.push(issue("caption_empty", "Add words so this voice line has something to say.", scene));
   }
@@ -315,7 +333,7 @@ function checkScene(
     checkSpokenTiming(scene, cues, facts, errors);
   }
 
-  const overlay = measureOverlay(scene, look);
+  const overlay = isCardSceneKind(sceneKindOf(scene)) ? { boxes: [], overflow: false } : measureOverlay(scene, look);
   if (overlay.overflow) {
     errors.push(issue("overlay_overflow", "A word is too long to fit the safe area at the smallest size.", scene));
   }

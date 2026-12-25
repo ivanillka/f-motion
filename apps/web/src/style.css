@@ -884,6 +884,26 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   container-type: inline-size;
 }
 .preview.is-desktop { aspect-ratio: 16 / 9; }
+.explainer-card-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  container-type: inline-size;
+}
+.explainer-card-run,
+.explainer-card-caption {
+  position: absolute;
+  color: var(--text);
+  white-space: pre-wrap;
+  line-height: 1.25;
+  font-family: Inter, var(--font-body);
+}
+.explainer-card-run.role-headline { font-weight: 800; }
+.explainer-card-run.role-mono,
+.explainer-card-run.role-bullet { font-weight: 600; letter-spacing: 0.04em; }
+.explainer-card-run.role-muted,
+.explainer-card-caption { color: var(--muted); font-size: 0.92em; }
+.explainer-card-run.is-highlight { color: #e8b86d; }
 .frame-preview { display: flex; gap: 8px; }
 .frame-preview button { width: auto; }
 .frame-preview button[aria-pressed="true"] { border-color: var(--accent); }

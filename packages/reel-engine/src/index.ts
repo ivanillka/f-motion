@@ -14,7 +14,10 @@ import {
   type ProjectSnapshot,
   type Scene,
   type SceneFit,
-  type VideoArchitecture
+  type VideoArchitecture,
+  isCardSceneKind,
+  sceneKindOf,
+  sceneNeedsMedia
 } from "@f-engine/contracts";
 import { defaultVideoArchitecture, recommendVideoArchitecture } from "./brief-architecture.js";
 import {
@@ -108,6 +111,7 @@ export {
 export type { BrandMarkLayout } from "./brand-mark.js";
 export * from "./overlay-type.js";
 export * from "./overlay-caption-layout.js";
+export * from "./overlay-card-layout.js";
 export * from "./check.js";
 export type {
   BrandMarkSize,
@@ -126,6 +130,7 @@ import {
   overlayType
 } from "./overlay-type.js";
 import { layoutSceneCaption, sceneMediaHasOwnText } from "./overlay-caption-layout.js";
+import { layoutExplainerCard, type ExplainerCardLayout } from "./overlay-card-layout.js";
 import { motionTuning, motionZoomRange } from "./motion.js";
 
 export interface Concept {
@@ -683,7 +688,8 @@ export function mixPicture(order: number): PictureKind {
 }
 
 /** Stock fill must leave AI footage and diagram shots for generation. */
-export function sceneUsesStock(scene: { picture?: string }): boolean {
+export function sceneUsesStock(scene: Pick<Scene, "picture" | "kind">): boolean {
+  if (sceneKindOf(scene) !== "picture") return false;
   return scene.picture !== "footage" && scene.picture !== "document";
 }
 
@@ -743,7 +749,8 @@ export function fillEmptyScenes(
   options: FillEmptyScenesOptions = {}
 ): FillEmptyScenesResult {
   const ordered = [...project.scenes].sort((left, right) => left.order - right.order);
-  const emptyIndexes = ordered.flatMap((scene, index) => scene.media_id?.trim() ? [] : [index]);
+  const emptyIndexes = ordered.flatMap((scene, index) =>
+    scene.media_id?.trim() || !sceneNeedsMedia(scene) ? [] : [index]);
   // Assets the storyboard already shows are never spread a second time.
   const inUse = new Set(ordered.flatMap((scene) => scene.media_id?.trim() ? [scene.media_id.trim()] : []));
   const own = usableFillMedia(options.own, inUse);
@@ -1671,6 +1678,8 @@ export interface SeekVisual {
   mark: SeekMark;
   overlay: SeekOverlayLayout;
   spoken: { words: SpokenWord[]; index: number };
+  /** Explainer card layout when the scene is not a picture. */
+  card?: ExplainerCardLayout;
 }
 
 function seekOverlayLook(scene: Scene): SeekOverlayLook {
@@ -1795,6 +1804,9 @@ export function seekSceneVisual(
     }
   }
   const words = spokenWordsForCues(cuesForScene(scene));
+  const card = isCardSceneKind(sceneKindOf(scene))
+    ? layoutExplainerCard({ scene, playResWidth: playRes.width, playResHeight: playRes.height })
+    : undefined;
   return {
     elapsedMs: elapsed,
     durationMs,
@@ -1806,7 +1818,8 @@ export function seekSceneVisual(
     crop,
     mark,
     overlay,
-    spoken: { words, index: spokenWordIndex(words, elapsed) }
+    spoken: { words, index: spokenWordIndex(words, elapsed) },
+    card
   };
 }
 

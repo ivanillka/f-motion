@@ -1,3 +1,6 @@
+import type { SceneKind } from "./scene-kind.js";
+import { validateSceneKindFields } from "./scene-kind.js";
+
 export const contractVersion = 1 as const;
 
 /**
@@ -28,6 +31,17 @@ export const overlayLooks = ["caption", "title", "poster", "spoken"] as const;
 export type OverlayLook = (typeof overlayLooks)[number];
 export const pictureKinds = ["stock", "footage", "document"] as const;
 export type PictureKind = (typeof pictureKinds)[number];
+
+export {
+  sceneKinds,
+  type SceneKind,
+  sceneKindOf,
+  isCardSceneKind,
+  sceneNeedsMedia,
+  sceneCardContentReady,
+  validateSceneKindFields,
+  cardFieldsOnlyOnCards
+} from "./scene-kind.js";
 
 export interface CaptionCue {
   text: string;
@@ -67,6 +81,28 @@ export interface Scene {
   fit?: SceneFit;
   /** Owner chose to keep this scene without media before export. */
   left_empty?: boolean;
+  /** Explainer card type; omitted means a picture scene. */
+  kind?: SceneKind;
+  /** Title card headline. */
+  card_heading?: string;
+  /** Title card supporting copy. */
+  card_body?: string;
+  /** Code card source. */
+  code_text?: string;
+  /** Optional language label on a code card. */
+  code_lang?: string;
+  /** 1-based line to highlight on a code card. */
+  code_highlight_line?: number;
+  /** Terminal card command line. */
+  terminal_command?: string;
+  /** Terminal card output (newline separated). */
+  terminal_output?: string;
+  /** Bullet card lines. */
+  bullet_items?: string[];
+  /** CTA card main line. */
+  cta_line?: string;
+  /** CTA card fine print under the main line. */
+  cta_small_print?: string;
 }
 
 /**
@@ -372,6 +408,15 @@ function isOverlayLook(value: unknown): value is OverlayLook {
   return value === "caption" || value === "title" || value === "poster" || value === "spoken";
 }
 
+function isSceneKindValue(value: unknown): boolean {
+  return value === "picture"
+    || value === "title"
+    || value === "code"
+    || value === "terminal"
+    || value === "bullets"
+    || value === "cta";
+}
+
 function isCaptionCue(value: unknown, durationMs: number, previousEnd: number): value is CaptionCue {
   if (!isRecord(value)) return false;
   return typeof value.text === "string"
@@ -425,6 +470,9 @@ function isScene(value: unknown, order: number): value is Scene {
   if ("picture" in value && value.picture !== "stock" && value.picture !== "footage" && value.picture !== "document") {
     return false;
   }
+  const kind = ("kind" in value && value.kind !== undefined) ? value.kind : "picture";
+  if (!isSceneKindValue(kind)) return false;
+  if (!validateSceneKindFields(value, kind as SceneKind)) return false;
   if (!("caption_cues" in value)) return true;
   if (!Array.isArray(value.caption_cues)) return false;
   let previousEnd = 0;

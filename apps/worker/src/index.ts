@@ -12,7 +12,9 @@ import {
   type OverlayLook,
   type OverlayPlace,
   type ProjectSnapshot,
-  type Scene
+  type Scene,
+  isCardSceneKind,
+  sceneKindOf
 } from "@f-engine/contracts";
 import {
   coverCropFilter,
@@ -31,6 +33,7 @@ import {
   overlayStyleBox,
   overlayType,
   sceneMediaHasOwnText,
+  layoutExplainerCard,
   photoFitTarget,
   RENDER_FPS,
   intendedRenderAudioKinds,
@@ -664,6 +667,118 @@ export function buildCaptionAss(
   ].join("\n");
 }
 
+const CARD_BACK = "&H61323232";
+const CARD_HIGHLIGHT = "&H00E8B86D";
+const CARD_MUTED = "&H80B0B0B0";
+
+function cardAssStyle(
+  name: string,
+  font: string,
+  size: number,
+  primary: string,
+  borderStyle: 1 | 3,
+  outline: number
+): string {
+  return `Style: ${name},${font},${size},${primary},${CARD_MUTED},${OVERLAY_BLACK},${borderStyle === 3 ? CARD_BACK : OVERLAY_BLACK},0,0,0,0,100,100,0,0,${borderStyle},${outline},0,7,40,40,40,1`;
+}
+
+function cardAssStyles(): string[] {
+  return [
+    cardAssStyle("CardHead", "Inter Display ExtraBold", 40, OVERLAY_WHITE, 1, 2),
+    cardAssStyle("CardBody", "Inter SemiBold", 26, OVERLAY_WHITE, 1, 0),
+    cardAssStyle("CardMono", "Inter SemiBold", 22, OVERLAY_WHITE, 1, 0),
+    cardAssStyle("CardMuted", "Inter SemiBold", 20, CARD_MUTED, 1, 0),
+    cardAssStyle("CardChrome", "Inter SemiBold", 18, CARD_MUTED, 3, 12),
+    cardAssStyle("CardHi", "Inter SemiBold", 22, CARD_HIGHLIGHT, 1, 0),
+    cardAssStyle("CardCap", "Inter SemiBold", 22, OVERLAY_WHITE, 3, 8)
+  ];
+}
+
+function cardRunStyle(role: string, highlight?: boolean): string {
+  if (highlight) return "CardHi";
+  if (role === "headline") return "CardHead";
+  if (role === "mono") return "CardMono";
+  if (role === "muted" || role === "chrome") return role === "chrome" ? "CardChrome" : "CardMuted";
+  return "CardBody";
+}
+
+function assPosDialogue(
+  style: string,
+  endMs: number,
+  text: string,
+  x: number,
+  y: number,
+  an: number,
+  fontSize?: number
+): string {
+  const sizeTag = fontSize ? `\\fs${fontSize}` : "";
+  const payload = text ? overlayAssText(text.replaceAll("\\N", "\n").replaceAll("\n", "\\N")) : " ";
+  const tag = `{\\pos(${Math.round(x)},${Math.round(y)})\\an${an}${sizeTag}}`;
+  return `Dialogue: 0,${assTimestamp(0)},${assTimestamp(endMs)},${style},,0,0,0,,${tag}${payload}`;
+}
+
+/**
+ * Deterministic ASS for one explainer card scene. Layout numbers come from the
+ * shared reel-engine card module.
+ */
+export function buildCardAss(
+  scene: Scene,
+  playRes: { width: number; height: number },
+  durationMs: number
+): string {
+  const laid = layoutExplainerCard({
+    scene,
+    playResWidth: playRes.width,
+    playResHeight: playRes.height
+  });
+  if (!laid) {
+    return buildCaptionAss([], { durationMs }, playRes);
+  }
+  const landscape = playRes.width > playRes.height;
+  const playResWidth = landscape ? playRes.width : OVERLAY_PLAYRES_WIDTH;
+  const playResHeight = landscape ? playRes.height : OVERLAY_PLAYRES_HEIGHT;
+  const dialogues = laid.runs.flatMap((run) => {
+    if (run.role === "chrome" && !run.text) {
+      const centerX = run.x + run.width / 2;
+      const centerY = run.y + run.height / 2;
+      return [assPosDialogue("CardChrome", durationMs, "", centerX, centerY, 5, run.fontSize)];
+    }
+    const centerX = run.align === 8 ? run.x + run.width / 2 : run.x;
+    const anchorY = run.y;
+    return [assPosDialogue(
+      cardRunStyle(run.role, run.highlight),
+      durationMs,
+      run.text,
+      centerX,
+      anchorY,
+      run.align,
+      run.fontSize
+    )];
+  });
+  if (laid.caption) {
+    const cap = laid.caption;
+    const cx = cap.x + cap.width / 2;
+    dialogues.push(assPosDialogue("CardCap", durationMs, cap.text, cx, cap.y, cap.align, cap.fit.fontSize ?? cap.fontSize));
+  }
+  return [
+    "[Script Info]",
+    "ScriptType: v4.00+",
+    `PlayResX: ${playResWidth}`,
+    `PlayResY: ${playResHeight}`,
+    "WrapStyle: 0",
+    "ScaledBorderAndShadow: yes",
+    "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    ...cardAssStyles(),
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ...dialogues,
+    ""
+  ].join("\n");
+}
+
 function vfArgs(filters: string[]): string[] {
   return filters.length ? ["-vf", filters.join(",")] : [];
 }
@@ -1024,18 +1139,22 @@ export function buildRenderJob(
     const cues = scene.caption_cues ?? [];
     const title = scene.title?.trim();
     const look = scene.overlay_look;
-    const burnCaption = Boolean(title || look === "title" || look === "spoken" || cues.length);
-    const assPath = burnCaption ? join(tempDir, `scene-${index}.ass`) : undefined;
-    const assContents = burnCaption
-      ? buildCaptionAss(cues, {
-        title,
-        caption: scene.caption,
-        place: scene.overlay_place,
-        look,
-        durationMs: scene.duration_ms,
-        mediaHasOwnText: sceneMediaHasOwnText(scene)
-      }, { width: plan.width, height: plan.height })
-      : undefined;
+    const cardScene = isCardSceneKind(sceneKindOf(scene));
+    const burnCaption = !cardScene
+      && Boolean(title || look === "title" || look === "spoken" || cues.length);
+    const assPath = cardScene || burnCaption ? join(tempDir, `scene-${index}.ass`) : undefined;
+    const assContents = cardScene
+      ? buildCardAss(scene, { width: plan.width, height: plan.height }, scene.duration_ms)
+      : burnCaption
+        ? buildCaptionAss(cues, {
+          title,
+          caption: scene.caption,
+          place: scene.overlay_place,
+          look,
+          durationMs: scene.duration_ms,
+          mediaHasOwnText: sceneMediaHasOwnText(scene)
+        }, { width: plan.width, height: plan.height })
+        : undefined;
     return {
       scene,
       path,
