@@ -102,6 +102,7 @@ export {
 } from "./brand-mark.js";
 export type { BrandMarkLayout } from "./brand-mark.js";
 export * from "./overlay-type.js";
+export * from "./overlay-caption-layout.js";
 export * from "./check.js";
 export type {
   BrandMarkSize,
@@ -119,6 +120,7 @@ import {
   overlaySideMargin,
   overlayType
 } from "./overlay-type.js";
+import { layoutSceneCaption, sceneMediaHasOwnText } from "./overlay-caption-layout.js";
 import { motionTuning, motionZoomRange } from "./motion.js";
 
 export interface Concept {
@@ -923,6 +925,9 @@ function boundedScene(scene: Scene): Scene {
   if (scene.overlay_look !== undefined && !isOverlayLookValue(scene.overlay_look)) {
     throw new Error("invalid overlay look");
   }
+  if (scene.media_has_own_text !== undefined && typeof scene.media_has_own_text !== "boolean") {
+    throw new Error("invalid media has own text");
+  }
   if (scene.fit !== undefined && scene.fit !== "cover" && scene.fit !== "contain") {
     throw new Error("invalid fit");
   }
@@ -1144,6 +1149,7 @@ function validatedScene(value: unknown): Scene {
     || ("overlay_place" in scene && scene.overlay_place !== "bottom"
       && scene.overlay_place !== "center" && scene.overlay_place !== "top")
     || ("overlay_look" in scene && !isOverlayLookValue(scene.overlay_look))
+    || ("media_has_own_text" in scene && typeof scene.media_has_own_text !== "boolean")
     || ("fit" in scene && scene.fit !== "cover" && scene.fit !== "contain")
     || ("caption_cues" in scene && !isValidCueShape(scene.caption_cues))) {
     throw new Error("invalid scene");
@@ -1692,6 +1698,10 @@ export interface SeekOverlayLayout {
   captionSize: number;
   /** ASS alignment number the worker's styles use for this look and place. */
   align: number;
+  /** Caption marginV in PlayRes units after the safe fit, when set. */
+  captionMarginV?: number;
+  /** Caption bounding box in PlayRes units after the safe fit, when set. */
+  captionBox?: { x: number; y: number; width: number; height: number };
 }
 
 /** The corner credit, both as fractions and as a DOM box in `frame`. */
@@ -1829,6 +1839,25 @@ export function seekSceneVisual(
     captionSize: type.caption.size / playRes.width,
     align: overlayAlign(look, place)
   };
+  const captionLine = scene.caption.replace(/\s+/gu, " ").trim();
+  if (captionLine && (look === "caption" || look === "title")) {
+    const laid = layoutSceneCaption({
+      text: captionLine,
+      look,
+      place,
+      hasTitle: Boolean(scene.title?.trim()),
+      mediaHasOwnText: sceneMediaHasOwnText(scene),
+      playResWidth: playRes.width,
+      playResHeight: playRes.height
+    });
+    if (laid) {
+      overlay.place = laid.place;
+      overlay.align = laid.align;
+      overlay.captionSize = laid.fontSize / playRes.width;
+      overlay.captionMarginV = laid.captionV;
+      overlay.captionBox = laid.box;
+    }
+  }
   const words = spokenWordsForCues(cuesForScene(scene));
   return {
     elapsedMs: elapsed,

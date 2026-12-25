@@ -89,6 +89,7 @@ export interface Scene {
   title?: string;
   overlay_place?: "bottom" | "center" | "top";
   overlay_look?: "caption" | "title" | "poster" | "spoken";
+  media_has_own_text?: boolean;
   picture?: "stock" | "footage" | "document";
   /** Absent means cover: the frame fills edge to edge. */
   fit?: "cover" | "contain";

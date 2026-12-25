@@ -25,10 +25,12 @@ import {
   OVERLAY_PLAYRES_HEIGHT,
   OVERLAY_PLAYRES_WIDTH,
   OVERLAY_WHITE,
+  layoutSceneCaption,
   overlayFit,
   overlayPlacement,
   overlayStyleBox,
   overlayType,
+  sceneMediaHasOwnText,
   photoFitTarget,
   RENDER_FPS,
   renderPlan,
@@ -506,6 +508,7 @@ export function buildCaptionAss(
     place?: OverlayPlace;
     look?: OverlayLook;
     durationMs?: number;
+    mediaHasOwnText?: boolean;
   } = {},
   playRes?: { width: number; height: number }
 ): string {
@@ -526,13 +529,51 @@ export function buildCaptionAss(
   const layout = overlayPlacement(look, place, Boolean(title), captionCues.length > 0);
   const landscape = Boolean(playRes && playRes.width > playRes.height);
   const playResWidth = landscape && playRes ? playRes.width : OVERLAY_PLAYRES_WIDTH;
+  const playResHeight = landscape && playRes ? playRes.height : OVERLAY_PLAYRES_HEIGHT;
   const styles = overlayAssStyles(look, playResWidth);
   const titleEnd = overlay.durationMs ?? captionCues.at(-1)?.end_ms ?? 0;
   const captionWords = spokenWordsForCues(captionCues);
   const titleFit = title ? overlayFit(look, "title", [title], playResWidth) : {};
-  const captionFit = captionWords.length
-    ? overlayFit(look, "caption", captionWords.map((word) => word.text), playResWidth)
-    : {};
+  const captionPhrase = captionWords.map((word) => word.text).join(" ");
+  const captionLayout = captionPhrase && (look === "caption" || look === "title")
+    ? layoutSceneCaption({
+      text: captionPhrase,
+      look,
+      place,
+      hasTitle: Boolean(title),
+      mediaHasOwnText: overlay.mediaHasOwnText ?? false,
+      playResWidth,
+      playResHeight
+    })
+    : undefined;
+  const captionFit: OverlayTextFit = (() => {
+    const base = captionLayout?.fit
+      ?? (captionWords.length
+        ? overlayFit(look, "caption", captionWords.map((word) => word.text), playResWidth)
+        : {});
+    // WrapStyle 0 cannot break one token; the style-size chunk fit wins over layout.
+    if (captionPhrase && !/\s/u.test(captionPhrase)) {
+      const hard = overlayFit(look, "caption", [captionPhrase], playResWidth);
+      if (hard.chunk) {
+        return {
+          ...(hard.fontSize ? { fontSize: hard.fontSize } : {}),
+          chunk: hard.chunk
+        };
+      }
+    }
+    return base;
+  })();
+  const captionFace = overlayType[look].caption;
+  const useFittedMargin = Boolean(captionLayout && (
+    captionLayout.fontSize !== captionFace.size
+    || captionLayout.lines > 1
+    || overlay.mediaHasOwnText
+  ));
+  const captionMarginV = captionFit.chunk
+    ? layout.captionV
+    : useFittedMargin && captionLayout
+      ? captionLayout.captionV
+      : layout.captionV;
   const dialogues = [
     ...(title && titleEnd > 0
       ? [assDialogue("Title", 0, titleEnd, title, layout.titleV, layout.align, titleFit)]
@@ -541,7 +582,7 @@ export function buildCaptionAss(
       ? [assKaraokeDialogue(
         "Caption",
         captionWords,
-        layout.captionV,
+        captionMarginV,
         layout.align,
         layout.marginL,
         layout.marginR,
@@ -937,7 +978,8 @@ export function buildRenderJob(
         caption: scene.caption,
         place: scene.overlay_place,
         look,
-        durationMs: scene.duration_ms
+        durationMs: scene.duration_ms,
+        mediaHasOwnText: sceneMediaHasOwnText(scene)
       }, { width: plan.width, height: plan.height })
       : undefined;
     return {

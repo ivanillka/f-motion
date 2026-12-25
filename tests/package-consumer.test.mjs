@@ -76,6 +76,8 @@ test("private package tarballs install and run outside the monorepo without regi
       "dist/media-intent.js",
       "dist/motion.d.ts",
       "dist/motion.js",
+      "dist/overlay-caption-layout.d.ts",
+      "dist/overlay-caption-layout.js",
       "dist/overlay-type.d.ts",
       "dist/overlay-type.js",
       "dist/photos-to-reel.d.ts",

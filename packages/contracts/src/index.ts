@@ -56,6 +56,8 @@ export interface Scene {
   overlay_place?: OverlayPlace;
   /** Visual treatment; omitted means caption pill. */
   overlay_look?: OverlayLook;
+  /** When true, the caption sits in the lower safe band away from media text. */
+  media_has_own_text?: boolean;
   /** Mix reels only. Stock footage, AI footage, or a documental diagram. */
   picture?: PictureKind;
   /**
@@ -415,6 +417,7 @@ function isScene(value: unknown, order: number): value is Scene {
   }
   if ("overlay_place" in value && !isOverlayPlace(value.overlay_place)) return false;
   if ("overlay_look" in value && !isOverlayLook(value.overlay_look)) return false;
+  if ("media_has_own_text" in value && typeof value.media_has_own_text !== "boolean") return false;
   if ("fit" in value && value.fit !== "cover" && value.fit !== "contain") return false;
   if ("picture" in value && value.picture !== "stock" && value.picture !== "footage" && value.picture !== "document") {
     return false;

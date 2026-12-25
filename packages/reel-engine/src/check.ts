@@ -18,6 +18,7 @@ import {
   type OverlayFace,
   type OverlayTextFit
 } from "./overlay-type.js";
+import { layoutSceneCaption, sceneMediaHasOwnText } from "./overlay-caption-layout.js";
 import { SPOKEN_TAKE_PAD_MS } from "./spoken-narration.js";
 import { cuesForScene, spokenWordsForCues } from "./index.js";
 
@@ -195,16 +196,31 @@ function measureOverlay(scene: Scene, look: OverlayLook): OverlayMeasure {
     const box = textBox(title, face, titleFit.fontSize ?? face.size, layout.align, layout.titleV, look);
     if (box) boxes.push(box);
   }
-  if (words.length && layout.align !== 5 && !captionFit.chunk) {
-    const box = textBox(
-      words.map((word) => word.text).join(" "),
-      captionFace,
-      captionFit.fontSize ?? captionFace.size,
-      layout.align,
-      layout.captionV,
-      look
-    );
-    if (box) boxes.push(box);
+  if (words.length && layout.align !== 5) {
+    const phrase = words.map((word) => word.text).join(" ");
+    const laid = (look === "caption" || look === "title")
+      ? layoutSceneCaption({
+        text: phrase,
+        look,
+        place,
+        hasTitle: Boolean(title),
+        mediaHasOwnText: sceneMediaHasOwnText(scene)
+      })
+      : undefined;
+    if (laid?.box) boxes.push(laid.box);
+    else if (!captionFit.chunk) {
+      const box = textBox(
+        phrase,
+        captionFace,
+        captionFit.fontSize ?? captionFace.size,
+        layout.align,
+        layout.captionV,
+        look
+      );
+      if (box) boxes.push(box);
+    }
+    const overflow = Boolean(titleFit.chunk || captionFit.chunk || (laid && !laid.insideSafe));
+    return { boxes, overflow };
   }
   return { boxes, overflow: Boolean(titleFit.chunk || captionFit.chunk) };
 }

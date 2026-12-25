@@ -3,6 +3,12 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIResponse, type Locator, type Page } from "@playwright/test";
+import {
+  layoutSceneCaption,
+  OVERLAY_SAFE_BOTTOM_FRAC,
+  OVERLAY_SAFE_TOP_FRAC
+} from "../../packages/reel-engine/dist/overlay-caption-layout.js";
+import { OVERLAY_PLAYRES_HEIGHT, OVERLAY_PLAYRES_WIDTH } from "../../packages/reel-engine/dist/overlay-type.js";
 
 interface ProbeResult {
   streams?: Array<{ codec_name?: string; codec_type?: string; width?: number; height?: number }>;
@@ -2638,9 +2644,10 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   // A storyboard can pick any look from the brief, so start from the caption.
   await chooseLook("Caption", "caption");
 
-  // The caption look: 26 of 720, square plate, 6% inset a side, 140 off the floor.
+  const captionLayout = layoutSceneCaption({ text: line, look: "caption", place: "bottom" })!;
+  const captionMargin = captionLayout.captionV || 140;
   const wide = await stageType(page, ".caption-burn.look-caption .overlay-caption");
-  expect(wide.fontSize / wide.stageWidth).toBeCloseTo(26 / 720, 3);
+  expect(wide.fontSize / wide.stageWidth).toBeCloseTo(captionLayout.fontSize / OVERLAY_PLAYRES_WIDTH, 3);
   expect(wide.align).toBe("center");
   expect(wide.radius).toBe("0px");
   expect(wide.pill).toBe("rgba(0, 0, 0, 0.62)");
@@ -2648,14 +2655,18 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   // The line wrapped and its words sit inside the inset the worker margins to.
   expect(wide.textLeft).toBeGreaterThanOrEqual(playRes(wide, 44) - 0.5);
   expect(wide.textRight).toBeGreaterThanOrEqual(playRes(wide, 44) - 0.5);
-  expect(wide.bottom).toBeCloseTo(playRes(wide, 140), 0);
+  expect(wide.bottom).toBeCloseTo(playRes(wide, captionMargin), 0);
+  const bandTop = Math.round(OVERLAY_PLAYRES_HEIGHT * OVERLAY_SAFE_TOP_FRAC);
+  const bandBottom = OVERLAY_PLAYRES_HEIGHT - Math.round(OVERLAY_PLAYRES_HEIGHT * OVERLAY_SAFE_BOTTOM_FRAC);
+  expect(captionLayout.box.y).toBeGreaterThanOrEqual(bandTop);
+  expect(captionLayout.box.y + captionLayout.box.height).toBeLessThanOrEqual(bandBottom);
   await page.screenshot({ path: testInfo.outputPath("caption-1440.png") });
 
   // A phone stage keeps the same numbers: the type shrinks with the frame
   // instead of getting clipped, and the plate stays square.
   await page.setViewportSize({ width: 390, height: 844 });
   const phone = await stageType(page, ".caption-burn.look-caption .overlay-caption");
-  expect(phone.fontSize / phone.stageWidth).toBeCloseTo(26 / 720, 3);
+  expect(phone.fontSize / phone.stageWidth).toBeCloseTo(captionLayout.fontSize / OVERLAY_PLAYRES_WIDTH, 3);
   expect(phone.textLeft).toBeGreaterThanOrEqual(playRes(phone, 44) - 0.5);
   expect(phone.textRight).toBeGreaterThanOrEqual(playRes(phone, 44) - 0.5);
   await page.locator(".preview").first().scrollIntoViewIfNeeded();
@@ -2827,4 +2838,39 @@ test("create flow v2: one photo, one line, preview and one-tap actions", async (
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("button", { name: /Edit scene/i }).first()).toBeVisible();
+
+  const longCaption = "Eight to ten words should stay fully visible inside the portrait safe frame";
+  await page.getByRole("button", { name: "Edit scene 1" }).click({ force: true });
+  const projectId = await page.evaluate(() => localStorage.getItem("fengine-project"));
+  expect(projectId).toBeTruthy();
+  await page.evaluate(async ({ id, text }) => {
+    const found = await fetch(`/api/projects/${id}`);
+    const { project } = await found.json();
+    const response = await fetch(`/api/projects/${id}/commands`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        command_id: crypto.randomUUID(),
+        base_revision: project.revision,
+        client_timestamp: new Date().toISOString(),
+        kind: "update_scene",
+        payload: { scene: { ...project.scenes[0], caption: text } }
+      })
+    });
+    if (!response.ok) throw new Error(`caption patch failed: ${response.status}`);
+  }, { id: projectId, text: longCaption });
+  await expect.poll(async () => (await projectScenes(page))[0]?.caption).toBe(longCaption);
+  if (await page.getByRole("button", { name: "Pause preview" }).count()) {
+    await page.getByRole("button", { name: "Pause preview" }).click({ force: true });
+  }
+  const captionBox = page.locator(".preview .overlay-caption");
+  await expect(captionBox).toBeVisible();
+  await expect.poll(async () => {
+    const frame = await page.locator(".preview").boundingBox();
+    const box = await captionBox.boundingBox();
+    if (!frame || !box) return false;
+    const topSafe = frame.y + frame.height * 0.15;
+    const bottomSafe = frame.y + frame.height * 0.8;
+    return box.y >= topSafe - 1 && box.y + box.height <= bottomSafe + 1;
+  }).toBe(true);
 });

@@ -29,6 +29,7 @@ export interface LivePreviewScene {
   title?: string;
   overlay_place?: "bottom" | "center" | "top";
   overlay_look?: "caption" | "title" | "poster" | "spoken";
+  media_has_own_text?: boolean;
   fit?: "cover" | "contain";
 }
 
@@ -124,10 +125,14 @@ export function overlayStyle(
   const cqw = (units: number): string => `${Number(((units / layout.playRes.width) * 100).toFixed(decimals))}cqw`;
   const anchored = layout.place !== "center"
     || (layout.look !== "poster" && layout.look !== "spoken");
+  const captionMargin = layout.captionMarginV ?? 0;
   const edge = anchored
     ? layout.place === "bottom"
-      ? { title: box.titleV || OVERLAY_DEFAULT_MARGIN_V, caption: box.captionV || OVERLAY_DEFAULT_MARGIN_V }
-      : { title: box.titleV, caption: box.captionV }
+      ? {
+        title: box.titleV || OVERLAY_DEFAULT_MARGIN_V,
+        caption: captionMargin || box.captionV || OVERLAY_DEFAULT_MARGIN_V
+      }
+      : { title: box.titleV, caption: captionMargin || box.captionV }
     : undefined;
   // A centered block truly centers where libass aligns to the middle of the
   // frame; an anchored block keeps the dialogue's own margin.
