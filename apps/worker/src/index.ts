@@ -546,11 +546,34 @@ export function buildCaptionAss(
       playResHeight
     })
     : undefined;
-  const captionFit: OverlayTextFit = captionLayout?.fit
-    ?? (captionWords.length
-      ? overlayFit(look, "caption", captionWords.map((word) => word.text), playResWidth)
-      : {});
-  const captionMarginV = captionLayout?.captionV ?? layout.captionV;
+  const captionFit: OverlayTextFit = (() => {
+    const base = captionLayout?.fit
+      ?? (captionWords.length
+        ? overlayFit(look, "caption", captionWords.map((word) => word.text), playResWidth)
+        : {});
+    // WrapStyle 0 cannot break one token; the style-size chunk fit wins over layout.
+    if (captionPhrase && !/\s/u.test(captionPhrase)) {
+      const hard = overlayFit(look, "caption", [captionPhrase], playResWidth);
+      if (hard.chunk) {
+        return {
+          ...(hard.fontSize ? { fontSize: hard.fontSize } : {}),
+          chunk: hard.chunk
+        };
+      }
+    }
+    return base;
+  })();
+  const captionFace = overlayType[look].caption;
+  const useFittedMargin = Boolean(captionLayout && (
+    captionLayout.fontSize !== captionFace.size
+    || captionLayout.lines > 1
+    || overlay.mediaHasOwnText
+  ));
+  const captionMarginV = captionFit.chunk
+    ? layout.captionV
+    : useFittedMargin && captionLayout
+      ? captionLayout.captionV
+      : layout.captionV;
   const dialogues = [
     ...(title && titleEnd > 0
       ? [assDialogue("Title", 0, titleEnd, title, layout.titleV, layout.align, titleFit)]

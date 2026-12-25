@@ -270,6 +270,11 @@ export function layoutSceneCaption(input: SceneCaptionLayoutInput): SceneCaption
 
   const tryLayout = (at: number, margin: number): SceneCaptionLayout | undefined => {
     const wordFit = fitOverlayText([text], at, safeWidth);
+    if (wordFit.chunk) {
+      const box = captionBox(text, face, at, align, margin, input.look, playResWidth, playResHeight);
+      if (!box) return undefined;
+      return packLayout(input, place, layout, align, margin, at, wordFit, 1, box, false);
+    }
     const useSize = wordFit.fontSize ?? at;
     const lines = lineCount(text, useSize, face.spacing, safeWidth);
     const box = captionBox(text, face, useSize, align, margin, input.look, playResWidth, playResHeight);
