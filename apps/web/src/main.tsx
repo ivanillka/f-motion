@@ -5410,10 +5410,12 @@ export function App() {
           {createFlowV2 && (
             <CreateFlowV2SceneDrawer
               caption={activeScene.caption}
+              mediaHasOwnText={activeScene.media_has_own_text === true}
               motion={v2MotionFromBrief(project.brief)}
               durationSec={activeScene.duration_ms / 1000}
               busy={busy}
               onCaption={(value) => void saveScenePatch(activeScene.id, { caption: value })}
+              onMediaHasOwnText={(value) => void saveScenePatch(activeScene.id, { media_has_own_text: value })}
               onMotion={(choice: V2MotionChoice) => {
                 const mapped = mapV2Motion(choice);
                 void saveScenePatch(activeScene.id, { motion: mapped.motion });

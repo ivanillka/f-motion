@@ -179,10 +179,12 @@ export function CreateFlowV2SceneActions(props: {
 
 export function CreateFlowV2SceneDrawer(props: {
   caption: string;
+  mediaHasOwnText: boolean;
   motion: V2MotionChoice;
   durationSec: number;
   busy: boolean;
   onCaption: (value: string) => void;
+  onMediaHasOwnText: (value: boolean) => void;
   onMotion: (value: V2MotionChoice) => void;
   onDuration: (sec: number) => void;
   onReadAloud: () => void;
@@ -199,6 +201,15 @@ export function CreateFlowV2SceneDrawer(props: {
           onChange={(event) => props.onCaption(event.target.value)}
           onBlur={(event) => props.onCaption(event.target.value.trim())}
         />
+      </label>
+      <label className="settings-toggle">
+        <input
+          type="checkbox"
+          checked={props.mediaHasOwnText}
+          disabled={props.busy}
+          onChange={(event) => props.onMediaHasOwnText(event.target.checked)}
+        />
+        Media has its own text
       </label>
       <fieldset className="v2-motion">
         <legend>Motion</legend>
