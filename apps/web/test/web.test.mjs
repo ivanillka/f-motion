@@ -509,6 +509,27 @@ test("auto-fill never invents a caption and the studio hints the owner to add on
   assert.match(source, /placeholder="Add a short caption"/);
 });
 
+test("caption sets save every scene at the newest revision without a conflict dialog", async () => {
+  const source = await readFile(new URL("../src/main.tsx", import.meta.url), "utf8");
+  const apply = source.slice(
+    source.indexOf("async function applyV2CaptionSet"),
+    source.indexOf("function connectorViews")
+  );
+  // One caption at a time through the queue, from the newest snapshot.
+  assert.match(source, /const captionSetQueue = useRef<Promise<void>>\(Promise\.resolve\(\)\);/);
+  assert.match(apply, /captionSetQueue\.current\.then\(/);
+  assert.match(apply, /setV2CaptionSetId\(setId\)/);
+  assert.match(apply, /applyCaptionSet\(current\.scenes, set\.captions, generated\)/);
+  // Each scene patch sends the revision the previous response returned.
+  assert.match(apply, /api\.command\(current\.id, current\.revision, "update_scene"/);
+  assert.match(apply, /applyProject\(updated\)/);
+  // Another studio save winning the revision retries on that snapshot instead
+  // of opening the conflict dialog.
+  assert.match(apply, /error\.status !== 409/);
+  assert.match(apply, /applyProject\(snapshot as unknown as ProjectSnapshot\)/);
+  assert.doesNotMatch(apply, /saveScenePatch|openConflict/);
+});
+
 test("320px and reduced motion styles are explicit", async () => {
   const css = await readFile(new URL("../src/style.css", import.meta.url), "utf8");
   assert.match(css, /max-width: 520px/);
