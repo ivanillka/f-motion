@@ -65,6 +65,8 @@ export interface Scene {
    * frame. Absent means cover, the full-bleed crop.
    */
   fit?: SceneFit;
+  /** Owner chose to keep this scene without media before export. */
+  left_empty?: boolean;
 }
 
 /**
@@ -418,6 +420,7 @@ function isScene(value: unknown, order: number): value is Scene {
   if ("overlay_place" in value && !isOverlayPlace(value.overlay_place)) return false;
   if ("overlay_look" in value && !isOverlayLook(value.overlay_look)) return false;
   if ("media_has_own_text" in value && typeof value.media_has_own_text !== "boolean") return false;
+  if ("left_empty" in value && typeof value.left_empty !== "boolean") return false;
   if ("fit" in value && value.fit !== "cover" && value.fit !== "contain") return false;
   if ("picture" in value && value.picture !== "stock" && value.picture !== "footage" && value.picture !== "document") {
     return false;

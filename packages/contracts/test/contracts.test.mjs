@@ -107,6 +107,15 @@ test("brief cta and brand mark are optional and bounded", () => {
   assert.equal(isProjectSnapshot({ ...base, scenes: [{ ...base.scenes[0], picture: "clip" }] }), false);
 });
 
+test("left_empty is optional and must be a boolean", () => {
+  const base = snapshotWithPrompt("remote island");
+  const scene = base.scenes[0];
+  assert.equal(isProjectSnapshot({ ...base, scenes: [{ ...scene, left_empty: true }] }), true);
+  assert.equal(isProjectSnapshot({ ...base, scenes: [{ ...scene, left_empty: false }] }), true);
+  assert.equal(isProjectSnapshot({ ...base, scenes: [{ ...scene, left_empty: "yes" }] }), false);
+  assert.equal(isProjectSnapshot({ ...base, scenes: [{ ...scene, left_empty: 1 }] }), false);
+});
+
 test("brief soundtrack is optional and validated when present", () => {
   const base = snapshotWithPrompt("remote island");
   assert.equal(isSoundtrack({ kind: "stock", stock_id: "pulse", bpm: 120, offset_ms: 0, level: 0.8 }), true);

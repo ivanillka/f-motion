@@ -55,6 +55,13 @@ test("required recovery, accessibility, and preview language is present", async 
   assert.doesNotMatch(source, /selectStock[\s\S]{0,120}scenes\[0\]/);
   assert.doesNotMatch(source, /Test stale revision|Choose one concept/);
   assert.doesNotMatch(source, /Automatically matched|strongest licensed match|Finding the best/);
+  assert.doesNotMatch(source, /Preview ready\. Fill empty scenes/);
+  assert.match(source, /setStatus\(v2StoryboardStatus\(/);
+  assert.match(source, /v2ExportDisabledHint\(v2ExportBlockingOrders\)/);
+  assert.match(source, /disabledReason=\{v2ExportHint\}/);
+  assert.match(source, /scrollIntoView\?\.\(\{ block: "nearest" \}\)/);
+  assert.match(source, /persistSceneLeftEmpty\(sceneId\)/);
+  assert.ok((source.match(/left_empty: _leftEmpty/g) ?? []).length >= 5);
   assert.doesNotMatch(source, /concept_id:\s*"direct"/);
   assert.doesNotMatch(source, /Create storyboard|Choose a story approach|Continue to story concepts/);
   assert.match(source, /buildStoryboard\(/);

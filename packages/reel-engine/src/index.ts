@@ -933,6 +933,9 @@ function boundedScene(scene: Scene): Scene {
   if (scene.media_has_own_text !== undefined && typeof scene.media_has_own_text !== "boolean") {
     throw new Error("invalid media has own text");
   }
+  if (scene.left_empty !== undefined && typeof scene.left_empty !== "boolean") {
+    throw new Error("invalid left empty flag");
+  }
   if (scene.fit !== undefined && scene.fit !== "cover" && scene.fit !== "contain") {
     throw new Error("invalid fit");
   }
@@ -1155,6 +1158,7 @@ function validatedScene(value: unknown): Scene {
       && scene.overlay_place !== "center" && scene.overlay_place !== "top")
     || ("overlay_look" in scene && !isOverlayLookValue(scene.overlay_look))
     || ("media_has_own_text" in scene && typeof scene.media_has_own_text !== "boolean")
+    || ("left_empty" in scene && typeof scene.left_empty !== "boolean")
     || ("fit" in scene && scene.fit !== "cover" && scene.fit !== "contain")
     || ("caption_cues" in scene && !isValidCueShape(scene.caption_cues))) {
     throw new Error("invalid scene");
