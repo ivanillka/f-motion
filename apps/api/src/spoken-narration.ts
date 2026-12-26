@@ -169,9 +169,11 @@ function voiceRequest(text: string): SpokenSynthesisRequest {
  * so a second open does not synthesize. User-owned voice-over (no spoken_key)
  * is left in place.
  *
- * The finished take is the clock: its scene lasts the take plus a short breath,
- * and its cue window starts and ends with the audio. The scene timing is saved
- * with the mix, so preview, export, and a later open all read the same clock.
+ * The scene beat is the clock: a scene keeps its own length and the take plays
+ * inside it, with cues that start and end with the audio. A scene grows to the
+ * take plus a short breath only when the take is longer than the beat. The
+ * scene timing is saved with the mix, so preview, export, and a later open all
+ * read the same clock.
  */
 export async function ensureSpokenVoiceover(
   ownerId: string,
@@ -218,8 +220,9 @@ export async function ensureSpokenVoiceover(
         .filter((item) => item.role === "line")
     );
   }
-  // Every take states its own length. A scene keeps that length plus the breath,
-  // and its cues start and end with the audio instead of the word-count guess.
+  // A scene keeps its own beat. Each take plays inside its scene and its cues
+  // start and end with the audio instead of the word-count guess; the scene
+  // grows only when the take plus the breath is longer than the beat.
   const takes = new Map<string, number>();
   for (const [key, wav] of wavs) takes.set(key, measureTake(wav).durationMs);
   const timing: SpokenSceneTiming[] = [];

@@ -26,7 +26,8 @@ function sceneMs(durationMs: number): number {
 
 /**
  * Silence after the last syllable of a take, so a scene cut cannot clip it.
- * A take of 3.4 seconds therefore plays in a 3.52 second scene.
+ * A scene grows to the take plus this pad only when the take plus the pad is
+ * longer than the scene's own beat.
  */
 export const SPOKEN_TAKE_PAD_MS = 120;
 
@@ -37,9 +38,10 @@ export const SPOKEN_TAKE_MAX_MS = 15_000;
 export const SPOKEN_CUE_DRIFT_MS = 250;
 
 /**
- * Scene length for a finished take: the take plus the breath, inside the scene
- * clamp. A take longer than the clamp is an error: resampling it into the scene
- * would raise the pitch, so the cut refuses instead.
+ * Length a finished take needs on its own: the take plus the breath, inside the
+ * scene clamp. `spokenSceneTiming` grows a scene to this length only when it is
+ * longer than the beat. A take longer than the clamp is an error: resampling it
+ * into the scene would raise the pitch, so the cut refuses instead.
  */
 export function spokenSceneMsForTake(takeMs: number): number {
   if (!Number.isFinite(takeMs) || takeMs <= 0) throw new Error("spoken take has no audio");
@@ -55,7 +57,7 @@ export function spokenSceneMsForTake(takeMs: number): number {
  * so no word is highlighted while the take is silent. A schedule the editor or
  * planner already wrote is kept when it sits inside the take within
  * `SPOKEN_CUE_DRIFT_MS`; a schedule that runs past the take is replaced, because
- * the take is the clock.
+ * the words follow the audio.
  */
 export function spokenTakeCues(
   caption: string,
@@ -83,21 +85,29 @@ export function spokenTakeCues(
   return [{ text, start_ms: 0, end_ms: take }];
 }
 
-/** One scene patch that makes a Spoken scene follow its take. */
+/** One scene patch that fits a Spoken scene's take inside its beat. */
 export interface SpokenSceneTiming {
   id: string;
   duration_ms: number;
   caption_cues: CaptionCue[];
 }
 
+/**
+ * Scene timing for a finished take. The scene keeps its own beat and the take
+ * plays inside it; the scene grows to the take plus the breath only when that
+ * is longer than the beat. Cues keep following the audio, so they start at 0
+ * and end at the take, never stretched to the beat. A take longer than the
+ * scene clamp is an error.
+ */
 export function spokenSceneTiming(
-  scene: Pick<Scene, "id" | "caption" | "caption_cues">,
+  scene: Pick<Scene, "id" | "caption" | "caption_cues" | "duration_ms">,
   takeMs: number
 ): SpokenSceneTiming {
   const take = Math.max(1, Math.round(takeMs));
+  const needed = spokenSceneMsForTake(take);
   return {
     id: scene.id,
-    duration_ms: spokenSceneMsForTake(take),
+    duration_ms: Math.min(SPOKEN_TAKE_MAX_MS, Math.max(sceneMs(scene.duration_ms), needed)),
     caption_cues: spokenTakeCues(scene.caption, take, scene.caption_cues)
   };
 }

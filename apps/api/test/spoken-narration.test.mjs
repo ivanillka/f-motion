@@ -71,8 +71,8 @@ test("a take keeps its own length in the mix and a take that cannot fit fails", 
   const measured = measureTake(wav);
   assert.equal(measured.sampleRate, 24_000);
   assert.equal(Math.round(measured.durationMs), 100);
-  // The scene lasts the take plus the breath. The take itself is copied sample for
-  // sample, with silence after it: no time-stretch, so the voice keeps its pitch.
+  // The take is copied sample for sample, with silence after it in the slot:
+  // no time-stretch, so the voice keeps its pitch.
   const slot = { key: "k", startMs: 0, durationMs: 220 };
   const mixed = wavPcm(mixSpokenTimeline(220, [slot], new Map([["k", wav]])));
   const take = wavPcm(wav);
@@ -86,7 +86,7 @@ test("a take keeps its own length in the mix and a take that cannot fit fails", 
   );
 });
 
-test("a spoken scene takes its length and cues from the finished take", async () => {
+test("a spoken scene keeps its beat and its cues follow the finished take", async () => {
   const takeMs = 1_500;
   const takeWav = () => {
     const samples = new Int16Array((24_000 * takeMs) / 1000);
@@ -136,7 +136,7 @@ test("a spoken scene takes its length and cues from the finished take", async ()
   const opened = await ensureSpokenVoiceover("owner", replaced, audio, save, async () => takeWav());
   assert.deepEqual(
     opened.project.scenes.map(({ duration_ms }) => duration_ms),
-    [takeMs + SPOKEN_TAKE_PAD_MS, takeMs + SPOKEN_TAKE_PAD_MS]
+    [6000, 6000]
   );
   assert.deepEqual(opened.project.scenes[0].caption_cues, [
     { text: "Read the full post.", start_ms: 0, end_ms: takeMs }
@@ -144,12 +144,17 @@ test("a spoken scene takes its length and cues from the finished take", async ()
   assert.deepEqual(opened.project.scenes[1].caption_cues, [
     { text: "Then open the gallery.", start_ms: 0, end_ms: takeMs - 10 }
   ]);
-  // The mix key follows the measured length, so a mix made for the guess is not reused.
-  assert.notEqual(spokenMixKey(opened.project.scenes), before);
+  // The scenes keep their beat, so the mix fingerprint stays on the same timeline.
+  assert.equal(spokenMixKey(opened.project.scenes), before);
   const play = wavPcm(audio.files.get(opened.project.brief.voiceover.media_id));
   assert.equal(play.sampleRate, 24_000);
   assert.equal(play.samples[takeMs * 24 - 1], 30_000);
-  assert.equal(play.samples.length, Math.round(((takeMs + SPOKEN_TAKE_PAD_MS) * 2 * 24_000) / 1000));
+  // The mix covers the kept beats, so scene 2's line starts at the 6.0 s scene edge.
+  assert.equal(play.samples.length, Math.round((6000 * 2 * 24_000) / 1000));
+  const sceneTwo = Math.round((24_000 * 6000) / 1000);
+  assert.equal(play.samples[sceneTwo], 900);
+  assert.equal(play.samples[sceneTwo + takeMs * 24 - 1], 30_000);
+  assert.ok(play.samples.slice(takeMs * 24, sceneTwo).every((value) => value === 0));
   const again = await ensureSpokenVoiceover("owner", opened.project, audio, save, async () => {
     throw new Error("a finished take must not be spoken again");
   });
@@ -352,22 +357,24 @@ test("the first spoken line and a later line share one voice, and play is not th
   assert.equal(calls.some((call) => call.text.includes("\n") || call.text.includes("Selected gallery")), false);
   const lineId = opened.project.brief.spoken_audio.find((item) => item.role === "line" && item.key === spokenLineKey(firstCaption)).media_id;
   assert.deepEqual(Buffer.from(audio.files.get(lineId)), Buffer.from(takes.get(firstCaption)));
-  // Each scene lasts its own take plus the breath, and its cue window is the audio.
+  // Each scene keeps its beat and grows only when the take plus the breath is
+  // longer, and its cue window is the audio.
   const firstTake = wavPcm(takes.get(firstCaption));
-  const laterTake = wavPcm(takes.get(laterCaption));
   const firstMs = Math.ceil(measureTake(takes.get(firstCaption)).durationMs);
-  const laterMs = Math.ceil(measureTake(takes.get(laterCaption)).durationMs);
-  assert.equal(opened.project.scenes[1].duration_ms, firstMs + SPOKEN_TAKE_PAD_MS);
+  assert.equal(opened.project.scenes[1].duration_ms, Math.max(500, firstMs + SPOKEN_TAKE_PAD_MS));
   assert.deepEqual(opened.project.scenes[1].caption_cues, [
     { text: firstCaption, start_ms: 0, end_ms: Math.round(firstMs) }
   ]);
-  assert.equal(opened.project.scenes[2].duration_ms, Math.max(500, laterMs + SPOKEN_TAKE_PAD_MS));
-  // The long line no longer fits a 500ms slot by shrinking: it grows the scene and
-  // its last sample lands at the end of the take, not at the old slot edge.
+  assert.equal(opened.project.scenes[2].duration_ms, 4_000);
+  // The long line grows the short scene and its last sample lands at the end of
+  // the take, not at the old slot edge.
   const play = audio.files.get(opened.project.brief.voiceover.media_id);
   const playPcm = wavPcm(play);
   const start = Math.round((playPcm.sampleRate * 500) / 1000);
   assert.equal(playPcm.samples[start + firstTake.samples.length - 1], 30_000);
+  // The mix covers every kept beat, so its length is the sum of scene durations.
+  const keepMs = opened.project.scenes.reduce((total, scene) => total + scene.duration_ms, 0);
+  assert.equal(playPcm.samples.length, Math.round((playPcm.sampleRate * keepMs) / 1000));
   // Repeated words keep one take, so the mix is not the retired formant voice.
   const formant = synthesizeSpeech(firstCaption);
   assert.notDeepEqual(Buffer.from(play), Buffer.from(formant));
