@@ -61,7 +61,9 @@ test("required recovery, accessibility, and preview language is present", async 
   assert.match(source, /disabledReason=\{v2ExportHint\}/);
   assert.match(source, /scrollIntoView\?\.\(\{ block: "nearest" \}\)/);
   assert.match(source, /persistSceneLeftEmpty\(sceneId\)/);
-  assert.ok((source.match(/left_empty: _leftEmpty/g) ?? []).length >= 5);
+  // Media fills strip left_empty here, and the media attach paths do it through sceneWithAttachedMedia.
+  assert.ok((source.match(/left_empty: _leftEmpty/g) ?? []).length >= 3);
+  assert.match(source, /sceneWithAttachedMedia\(/);
   assert.doesNotMatch(source, /concept_id:\s*"direct"/);
   assert.doesNotMatch(source, /Create storyboard|Choose a story approach|Continue to story concepts/);
   assert.match(source, /buildStoryboard\(/);

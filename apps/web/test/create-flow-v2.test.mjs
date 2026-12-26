@@ -59,9 +59,31 @@ describe("create flow v2 flag and helpers", () => {
     assert.ok(warm);
     assert.ok(quick);
     assert.equal(warm.sceneCount, 5);
-    assert.equal(warm.durationSec, 15);
+    assert.equal(warm.durationSec, 30);
     assert.equal(quick.sceneCount, 3);
-    assert.equal(quick.durationSec, 9);
+    assert.equal(quick.durationSec, 15);
+  });
+
+  it("preset labels match presetArchitectureDuration", () => {
+    for (const preset of V2_PRESETS) {
+      assert.equal(preset.durationSec, presetArchitectureDuration(preset));
+    }
+    const warm = V2_PRESETS.find((item) => item.id === "warm15");
+    const quick = V2_PRESETS.find((item) => item.id === "quick9");
+    const last = V2_PRESETS.find((item) => item.id === "last");
+    assert.ok(warm);
+    assert.ok(quick);
+    assert.ok(last);
+    assert.equal(warm.label, `5 scenes / ${presetArchitectureDuration(warm)}s / warm`);
+    assert.equal(warm.label, "5 scenes / 30s / warm");
+    assert.equal(quick.label, `3 scenes / ${presetArchitectureDuration(quick)}s / quick`);
+    assert.equal(quick.label, "3 scenes / 15s / quick");
+    // The per scene seconds follow from the architecture total over the scene count.
+    assert.equal(warm.durationSec / warm.sceneCount, 6);
+    assert.equal(quick.durationSec / quick.sceneCount, 5);
+    // "My last style" states no length, and its seconds still follow the architecture.
+    assert.equal(last.label, "My last style");
+    assert.equal(last.durationSec / last.sceneCount, 6);
   });
 
   it("maps Motion Auto / Gentle / Bold to existing motion values", () => {

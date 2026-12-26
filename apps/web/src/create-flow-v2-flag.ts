@@ -104,14 +104,36 @@ export interface V2Preset {
   id: V2PresetId;
   label: string;
   sceneCount: number;
+  /** Total seconds the flow builds, straight from presetArchitectureDuration. */
   durationSec: number;
   styleHint: string;
 }
 
+/**
+ * Builds one preset. Its chip label and total both come from the scene count
+ * through presetArchitectureDuration, so a chip cannot promise a length the
+ * flow does not build. A label keeps a name that states no length.
+ */
+function presetFor(
+  id: V2PresetId,
+  sceneCount: number,
+  style: string,
+  styleHint: string,
+  label = `${sceneCount} scenes / ${presetArchitectureDuration({ sceneCount })}s / ${style}`
+): V2Preset {
+  return {
+    id,
+    label,
+    sceneCount,
+    durationSec: presetArchitectureDuration({ sceneCount }),
+    styleHint
+  };
+}
+
 export const V2_PRESETS: readonly V2Preset[] = [
-  { id: "warm15", label: "5 photos / 15s / warm", sceneCount: 5, durationSec: 15, styleHint: "warm and calm" },
-  { id: "quick9", label: "3 photos / 9s / quick", sceneCount: 3, durationSec: 9, styleHint: "quick and clear" },
-  { id: "last", label: "My last style", sceneCount: 5, durationSec: 15, styleHint: "as last time" }
+  presetFor("warm15", 5, "warm", "warm and calm"),
+  presetFor("quick9", 3, "quick", "quick and clear"),
+  presetFor("last", 5, "", "as last time", "My last style")
 ];
 
 export type ReelStylePreset = "clean" | "editorial" | "bold";
@@ -168,8 +190,8 @@ export function generateCaptionSets(sceneCount: number): Array<{ id: string; lab
   }));
 }
 
-/** Architecture duration for a preset scene count (not the on-card seconds label). */
-export function presetArchitectureDuration(preset: V2Preset): 15 | 30 | 45 {
+/** Total seconds the v2 flow builds for a preset's scene count. */
+export function presetArchitectureDuration(preset: Pick<V2Preset, "sceneCount">): 15 | 30 | 45 {
   if (preset.sceneCount >= 5) return 30;
   if (preset.sceneCount >= 4) return 15;
   return 15;

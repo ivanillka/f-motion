@@ -54,9 +54,9 @@ import {
   aggregateMediaGlance,
   recommendVideoArchitecture,
   sceneMediaIntentForScene,
-  sceneDurationForMedia,
   scenePreviewUrl,
   sceneUsesStock,
+  sceneWithAttachedMedia,
   seekLivePlayhead,
   snapScenesToBeat as snapDurationsToBeat,
   stockBedUrl,
@@ -2438,14 +2438,8 @@ export function App() {
         const scene = latest.scenes.find(({ id }) => id === intendedSceneId);
         if (!scene) return false;
         try {
-          const { left_empty: _leftEmpty, ...sceneWithoutLeftEmpty } = scene;
           const updated = await api.command(projectId, latest.revision, "update_scene", {
-            scene: {
-              ...sceneWithoutLeftEmpty,
-              duration_ms: sceneDurationForMedia(media.detected?.duration_ms, scene.duration_ms),
-              media_id: assetId,
-              ...(options.audioLevel !== undefined ? { audio_level: options.audioLevel } : {})
-            }
+            scene: sceneWithAttachedMedia(scene, assetId, { audioLevel: options.audioLevel })
           });
           applyProject(updated);
           setSceneMedia((current) => ({ ...current, [media.id]: media }));
@@ -3791,13 +3785,8 @@ export function App() {
     setBusy(true);
     try {
       const media = falGenJob.result_media;
-      const { left_empty: _leftEmpty, ...sceneWithoutLeftEmpty } = scene;
       const updated = await api.command(project.id, project.revision, "update_scene", {
-        scene: {
-          ...sceneWithoutLeftEmpty,
-          duration_ms: sceneDurationForMedia(media.detected?.duration_ms, scene.duration_ms),
-          media_id: media.id
-        }
+        scene: sceneWithAttachedMedia(scene, media.id)
       });
       applyProject(updated);
       setSceneMedia((current) => ({ ...current, [media.id]: media }));

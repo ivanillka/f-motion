@@ -70,7 +70,14 @@ const mediaRepository = {
     if (asset.state === "inspecting" && !inspectionPolls.has(id)) {
       inspectionPolls.set(id, 1);
       asset.state = "ready";
-      asset.detected = { type: asset.declaredType, bytes: asset.maxBytes, width: 720, height: 1280 };
+      asset.detected = {
+        type: asset.declaredType,
+        bytes: asset.maxBytes,
+        width: 720,
+        height: 1280,
+        // Stock clips run past the scene beat, so a scene only stretches if a bug copies the clip length.
+        ...(asset.declaredType === "video/mp4" ? { duration_ms: 15_000 } : {})
+      };
       if (asset.declaredType.startsWith("image/") || asset.declaredType === "video/mp4") {
         asset.sealedObjectKey = asset.sealedObjectKey
           ?? `projects/${projectId}/media-sealed/${id}`;
