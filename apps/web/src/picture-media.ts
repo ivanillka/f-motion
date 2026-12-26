@@ -41,14 +41,15 @@ export function reservedAudioMediaIds(brief: BriefAudioRefs | undefined | null):
   return ids;
 }
 
-export type PictureFillPick = { media_id: string; title?: string };
+export type PictureFillPick = { media_id: string };
 
 /**
  * Own-library fill candidates: ready pictures only, never voice or music.
- * Oldest first so fill stays stable across retries.
+ * Oldest first so fill stays stable across retries. A pick carries the media
+ * id only; auto-fill never turns an attribution title into a caption.
  */
 export function pictureMediaForFill(
-  media: ReadonlyArray<DetectedMedia & { attribution?: { title?: string; creator?: string } }>,
+  media: ReadonlyArray<DetectedMedia>,
   brief?: BriefAudioRefs | null
 ): PictureFillPick[] {
   const reserved = reservedAudioMediaIds(brief);
@@ -56,8 +57,7 @@ export function pictureMediaForFill(
   for (const item of media) {
     if (reserved.has(item.id)) continue;
     if (!isReadyPictureMedia(item)) continue;
-    const title = item.attribution?.title?.trim() || item.attribution?.creator?.trim();
-    picks.push({ media_id: item.id, ...(title ? { title } : {}) });
+    picks.push({ media_id: item.id });
   }
   return picks;
 }

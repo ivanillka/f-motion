@@ -998,7 +998,6 @@ const fillScene = (id, order, overrides = {}) => ({
 
 test("fillEmptyScenes only touches scenes without media and keeps owner captions", () => {
   const project = {
-    brief: { purpose: "make a short reel about the night market" },
     scenes: [
       fillScene("s1", 0),
       fillScene("s2", 1, { media_id: "keep", caption: "Owner copy." }),
@@ -1015,8 +1014,8 @@ test("fillEmptyScenes only touches scenes without media and keeps owner captions
   assert.equal(result.scenes[1].caption, "Owner copy.");
   // Two photos over three empty scenes land on the first and third, not the first two.
   assert.deepEqual(result.scenes.map(({ media_id }) => media_id ?? null), ["m1", "keep", null, "m2"]);
-  // No owner caption is replaced.
-  assert.equal(result.scenes[0].caption, "The night market.");
+  // A fill never invents a caption: an empty line stays empty for the hint.
+  assert.equal(result.scenes[0].caption, "");
 });
 
 test("fillEmptyScenes puts own media before stock and leaves mix shots for generation", () => {
@@ -1058,19 +1057,17 @@ test("fillEmptyScenes is idempotent and never rewrites a filled storyboard", () 
   assert.deepEqual(second.empty, [first.empty[0]]);
 });
 
-test("fillEmptyScenes writes one short sentence per new picture", () => {
+test("fillEmptyScenes leaves empty captions empty instead of inventing a line", () => {
   const project = {
     brief: { purpose: "make a short reel about the night market" },
     scenes: [fillScene("s1", 0), fillScene("s2", 1), fillScene("s3", 2)]
   };
-  const result = fillEmptyScenes(project, {
-    own: [{ media_id: "m1", title: "harbor lights" }, { media_id: "m2" }, { media_id: "m3" }]
-  });
-  // A media title wins; the brief line lands once because it is not repeated.
-  assert.equal(result.scenes[0].caption, "Harbor lights.");
-  assert.equal(result.scenes[1].caption, "The night market.");
-  assert.equal(result.scenes[2].caption, "");
-  assert.ok(result.scenes.every(({ caption }) => caption.length <= 120));
+  const own = [{ media_id: "m1", title: "harbor lights" }, { media_id: "m2" }, { media_id: "m3" }];
+  const result = fillEmptyScenes(project, { own });
+  // Neither a media title nor the brief purpose becomes a caption. The scene
+  // card shows the Add a short caption hint until the owner writes one.
+  assert.deepEqual(result.scenes.map(({ caption }) => caption), ["", "", ""]);
+  assert.deepEqual(result.scenes.map(({ media_id }) => media_id), ["m1", "m2", "m3"]);
 });
 
 test("a short brief fills every scene with distinct story-role captions", () => {

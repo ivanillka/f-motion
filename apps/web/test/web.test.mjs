@@ -497,6 +497,18 @@ test("fill every empty scene starts with own media and offers Civitai videos onl
   assert.match(source, /await admitPendingFiles\(current\);\s*\n\s*current = \(await api\.getProject\(current\.id\)\)\.project;/);
 });
 
+test("auto-fill never invents a caption and the studio hints the owner to add one", async () => {
+  const source = await readFile(new URL("../src/main.tsx", import.meta.url), "utf8");
+  const pictureMedia = await readFile(new URL("../src/picture-media.ts", import.meta.url), "utf8");
+  // Own media fills with the media id only; attribution titles never become captions.
+  assert.match(source, /return pictureMediaForFill\(body\.media, found\.project\.brief\);/);
+  assert.match(pictureMedia, /export type PictureFillPick = \{ media_id: string \};/);
+  assert.match(pictureMedia, /picks\.push\(\{ media_id: item\.id \}\);/);
+  // An empty caption shows the hint on the scene card and in the caption field.
+  assert.match(source, /<span className="scene-caption-hint">Add a short caption<\/span>/);
+  assert.match(source, /placeholder="Add a short caption"/);
+});
+
 test("320px and reduced motion styles are explicit", async () => {
   const css = await readFile(new URL("../src/style.css", import.meta.url), "utf8");
   assert.match(css, /max-width: 520px/);

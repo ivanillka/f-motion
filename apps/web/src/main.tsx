@@ -2657,7 +2657,8 @@ export function App() {
   /**
    * Fills every scene that still has no media: the owner's own library first,
    * spread evenly so the reel does not open on three stock clips, then licensed
-   * stock for the scenes that stay empty. Captions the owner wrote stay put.
+   * stock for the scenes that stay empty. Captions the owner wrote stay put,
+   * and an empty caption stays empty so the scene card shows the hint.
    */
   async function fillEmptyScenesNow(
     snapshot: ProjectSnapshot,
@@ -5744,7 +5745,7 @@ export function App() {
             tabIndex={0}
           >
             <label htmlFor={`caption-${activeScene.id}`}>Caption
-              <input id={`caption-${activeScene.id}`} aria-label={`Scene ${activeSceneNumber} caption`} maxLength={180} value={overlayCaption} onChange={(event) => setOverlayCaption(event.target.value)} onBlur={(event) => void saveScenePatch(activeScene.id, { caption: event.currentTarget.value })} />
+              <input id={`caption-${activeScene.id}`} aria-label={`Scene ${activeSceneNumber} caption`} placeholder="Add a short caption" maxLength={180} value={overlayCaption} onChange={(event) => setOverlayCaption(event.target.value)} onBlur={(event) => void saveScenePatch(activeScene.id, { caption: event.currentTarget.value })} />
             </label>
             <p className="crop-hint">Play and Export keep this caption intact and highlight each word as it is spoken.</p>
             <label htmlFor={`prompt-${activeScene.id}`}>Search
