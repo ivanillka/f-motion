@@ -726,6 +726,11 @@ test("studio options drive the same gentle motion, whole picture, and quiet mark
   await createStoryboard(page);
   // The brief upload already lands on scene 1, which is what the preview shows.
   await expect(page.getByRole("status").filter({ hasText: /Storyboard ready|Media attached|Licensed media|Every scene has media/ })).toBeVisible();
+  // The live cut moves the active scene as it plays, so pause it and pin scene 1.
+  if (await page.getByRole("button", { name: "Pause preview" }).count()) {
+    await page.getByRole("button", { name: "Pause preview" }).click({ force: true });
+  }
+  await page.getByRole("button", { name: "Edit scene 1" }).click();
   // Scene motion and whole-picture live on the Style tab (the default panel).
   await page.getByRole("tab", { name: "Style" }).click();
   await page.getByLabel("Scene 1 motion").selectOption("zoom");
@@ -2887,6 +2892,7 @@ test("create flow v2 keeps empty-reel feedback honest and remembers Leave it emp
   await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
   await page.getByRole("button", { name: "Create new video" }).click();
   await expect(page.locator('[data-create-flow="v2"]')).toBeVisible();
+  await expect(page.locator(".v2-presets")).toContainText("5 scenes / 30s / warm");
   await page.getByLabel("One line for this reel").fill("quiet morning studio walkthrough");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("heading", { name: "Storyboard" })).toBeVisible({ timeout: 60_000 });
@@ -2955,4 +2961,9 @@ test("create flow v2 keeps empty-reel feedback honest and remembers Leave it emp
   await expect(page.getByRole("button", { name: "Edit scene 1" })).toContainText("Checking…");
   await expect(page.getByRole("status").filter({ hasText: /Scene media selected · video by Fixture \d+ on Pexels/ })).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => Boolean((await projectScenes(page))[0]?.media_id)).toBe(true);
+  // The 15 s Pexels clip is trimmed to the 6 s scene beat, so the reel stays 0:30.
+  const attachedScenes = await projectScenes(page);
+  expect(attachedScenes[0]?.duration_ms).toBe(6000);
+  expect(attachedScenes.reduce((total, scene) => total + scene.duration_ms, 0)).toBe(30_000);
+  await expect(page.getByRole("button", { name: "Edit scene 1" })).toContainText("6.0s");
 });

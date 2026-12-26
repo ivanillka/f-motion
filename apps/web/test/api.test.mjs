@@ -1,12 +1,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ApiClient, ApiResponseError, BRIEF_OPENING, answeredBriefQuestions, briefDetailLines, briefNeedsMediaLook, briefPurposeFromChat, briefQuestionFor, briefReadyMessage, briefShouldGlance, briefWantsWordsOnScreen, briefWhereFromChat, buildStoryboardDraft, conceptIdForArchitecture, createEntryState, isBriefAnswerLine, mediaNotesFromGlances, newCommandId, newerSnapshot, nextBriefQuestion, parseBriefChat, photoCaptionConfirmText, photoCaptionEstimateUsd, photoNotesFromCaptions, recommendVideoArchitecture, sceneDurationForMedia, sampleCanvasStats, toneFromSample, withPhotoCaptions } from "../src/api.ts";
+import { ApiClient, ApiResponseError, BRIEF_OPENING, answeredBriefQuestions, briefDetailLines, briefNeedsMediaLook, briefPurposeFromChat, briefQuestionFor, briefReadyMessage, briefShouldGlance, briefWantsWordsOnScreen, briefWhereFromChat, buildStoryboardDraft, conceptIdForArchitecture, createEntryState, isBriefAnswerLine, mediaNotesFromGlances, newCommandId, newerSnapshot, nextBriefQuestion, parseBriefChat, photoCaptionConfirmText, photoCaptionEstimateUsd, photoNotesFromCaptions, recommendVideoArchitecture, sceneWithAttachedMedia, sampleCanvasStats, toneFromSample, withPhotoCaptions } from "../src/api.ts";
 
-test("inspected video duration becomes a bounded scene duration", () => {
-  assert.equal(sceneDurationForMedia(12_345.4, 3000), 12_345);
-  assert.equal(sceneDurationForMedia(40_000, 3000), 15_000);
-  assert.equal(sceneDurationForMedia(200, 3000), 500);
-  assert.equal(sceneDurationForMedia(undefined, 3000), 3000);
+test("attaching a 15 s clip to a 6 s scene keeps the 6 s beat", () => {
+  const scene = {
+    id: "scene-1",
+    order: 0,
+    caption: "The turn that matters.",
+    duration_ms: 6000,
+    focal_x: 0.5,
+    focal_y: 0.5,
+    motion: "zoom",
+    audio_level: 0,
+    ducking: true,
+    left_empty: true
+  };
+  const attached = sceneWithAttachedMedia(scene, "pexels-15s-clip");
+  assert.equal(attached.duration_ms, 6000);
+  assert.equal(attached.media_id, "pexels-15s-clip");
+  assert.equal(attached.audio_level, 0);
+  assert.equal("left_empty" in attached, false);
+  assert.equal("left_empty" in scene, true);
+  const quiet = sceneWithAttachedMedia(scene, "pexels-15s-clip", { audioLevel: 0.35 });
+  assert.equal(quiet.audio_level, 0.35);
 });
 
 test("brief purpose stays the first user line, not later chip answers", () => {

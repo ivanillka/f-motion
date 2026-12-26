@@ -918,10 +918,23 @@ export function createEntryState(
   };
 }
 
-/** Uses the inspected clip length while keeping it inside the engine's scene bounds. */
-export function sceneDurationForMedia(detectedDurationMs: unknown, fallbackMs: number): number {
-  if (typeof detectedDurationMs !== "number" || !Number.isFinite(detectedDurationMs)) return fallbackMs;
-  return Math.min(15_000, Math.max(500, Math.round(detectedDurationMs)));
+/**
+ * Scene fields for attaching media. The scene keeps the beat it already has:
+ * the owner's preset or typed Length decides the cut, and the worker trims a
+ * longer clip or loops a shorter one to fit. A left empty mark goes away once
+ * the scene has a picture.
+ */
+export function sceneWithAttachedMedia(
+  scene: Scene,
+  mediaId: string,
+  options: { audioLevel?: number } = {}
+): Omit<Scene, "left_empty"> {
+  const { left_empty: _leftEmpty, ...rest } = scene;
+  return {
+    ...rest,
+    media_id: mediaId,
+    ...(options.audioLevel !== undefined ? { audio_level: options.audioLevel } : {})
+  };
 }
 
 /** What one owner-key FAL vision read returns for the photos in the chat. */
