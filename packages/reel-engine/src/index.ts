@@ -363,38 +363,6 @@ function shotMsForLine(line: string): number {
   return Math.min(15_000, Math.max(500, words * 380));
 }
 
-/**
- * Short narrative beats used when a brief yields fewer captions than scenes.
- * Prefer the role alone so cards do not repeat the title or glue with a colon.
- */
-const STORY_CAPTION_ROLES = [
-  "looking closer",
-  "the turn that matters",
-  "finding the rhythm",
-  "what happens next",
-  "where it lands",
-  "the moment that stays"
-] as const;
-
-const ROLE_CAPTION_MAX_WORDS = 6;
-
-/** Sentence-case role caption, at most six words, never the project title. */
-function captionFromStoryRole(topic: string, role: string, seen: Set<string>): string {
-  const subjectKey = stripOverlayNoise(topic)
-    .replace(/[.!?]+$/u, "")
-    .trim()
-    .toLocaleLowerCase();
-  const words = stripOverlayNoise(role).replace(/[.!?]+$/u, "").trim().split(/\s+/u).filter(Boolean)
-    .slice(0, ROLE_CAPTION_MAX_WORDS);
-  if (!words.length) return "";
-  const phrase = `${words[0]![0]!.toLocaleUpperCase()}${words[0]!.slice(1)}${words.length > 1 ? ` ${words.slice(1).join(" ")}` : ""}`;
-  const caption = `${phrase}.`;
-  const key = phrase.toLocaleLowerCase();
-  if (!key || key === subjectKey || seen.has(key) || isGenericCta(caption)) return "";
-  seen.add(key);
-  return caption;
-}
-
 function fillCaptions(brief: string, source: StoryboardSource, sceneCount: number, cta: string): string[] {
   const bodyCount = cta ? Math.max(0, sceneCount - 1) : sceneCount;
   // "Video from 5 photos" is a stand-in for an empty brief, not copy for a card.
@@ -430,26 +398,15 @@ function fillCaptions(brief: string, source: StoryboardSource, sceneCount: numbe
   // Only free-form sentences are normalized into a full plain sentence.
   for (const part of titleParts) push(part, titleParts.length === 1);
   if (!unique.length && narrative) push(narrative, true);
-  const topic = narrative || brief.trim();
   const titleKey = stripOverlayNoise(brief).replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
   // Drop any unique line that is only the project title so cards stay distinct.
   const withoutTitle = unique.filter((caption) => {
     const key = caption.replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
     return key !== titleKey;
   });
-  const captions: string[] = [];
-  let roleSlot = 0;
-  for (let order = 0; order < bodyCount; order += 1) {
-    const written = withoutTitle[order] ?? "";
-    if (written) {
-      captions.push(written);
-      continue;
-    }
-    // Short briefs fill remaining scenes from story roles alone, never the title.
-    const role = STORY_CAPTION_ROLES[roleSlot % STORY_CAPTION_ROLES.length] ?? "what happens next";
-    roleSlot += 1;
-    captions.push(isPhotoPlaceholderBrief(brief) ? "" : captionFromStoryRole(topic, role, seen));
-  }
+  // A scene without a written line keeps an empty caption: the owner writes it
+  // in the Studio, and no filler copy is invented from story roles.
+  const captions = Array.from({ length: bodyCount }, (_, order) => withoutTitle[order] ?? "");
   if (cta) captions.push(cta);
   return captions;
 }
@@ -733,8 +690,6 @@ export function sceneUsesStock(scene: { picture?: string }): boolean {
 /** One ready asset the caller already resolved for a scene. */
 export interface FillSceneMedia {
   media_id: string;
-  /** Short human title used only when the scene has no caption yet. */
-  title?: string;
 }
 
 export interface FillEmptyScenesOptions {
@@ -767,21 +722,9 @@ function usableFillMedia(
     const mediaId = candidate.media_id?.trim();
     if (!mediaId || inUse.has(mediaId) || seen.has(mediaId)) continue;
     seen.add(mediaId);
-    usable.push({ media_id: mediaId, ...(candidate.title?.trim() ? { title: candidate.title.trim() } : {}) });
+    usable.push({ media_id: mediaId });
   }
   return usable;
-}
-
-/** One short sentence for an empty caption; the purpose is used at most once. */
-function filledCaption(title: string | undefined, purpose: string): string {
-  const line = (title ? sentenceCase(title) : captionSentence(purpose))
-    .replace(/[.!?]+$/u, "")
-    .trim();
-  if (!line) return "";
-  const bounded = line.length > CAPTION_MAX_CHARS - 1
-    ? line.slice(0, CAPTION_MAX_CHARS - 1).replace(/\s+\S*$/u, "").trim()
-    : line;
-  return bounded ? `${bounded}.` : "";
 }
 
 /**
@@ -789,12 +732,14 @@ function filledCaption(title: string | undefined, purpose: string): string {
  * spread so the reel does not open on three stock clips in a row, then the
  * caller's stock picks for whatever is left.
  *
- * Scenes that already have media are never touched, a caption the owner wrote
- * is never replaced, and a second pass over the same project is a no-op. Mix
- * reels keep their AI footage and diagram scenes free for generation.
+ * Scenes that already have media are never touched and a caption the owner
+ * wrote is never replaced. A filled scene with no caption keeps an empty one,
+ * so the scene card shows the Add a short caption hint instead of a line
+ * nobody wrote. A second pass over the same project is a no-op. Mix reels keep
+ * their AI footage and diagram scenes free for generation.
  */
 export function fillEmptyScenes(
-  project: Pick<ProjectSnapshot, "scenes"> & { brief?: Pick<ProjectSnapshot["brief"], "purpose"> },
+  project: Pick<ProjectSnapshot, "scenes">,
   options: FillEmptyScenesOptions = {}
 ): FillEmptyScenesResult {
   const ordered = [...project.scenes].sort((left, right) => left.order - right.order);
@@ -825,30 +770,12 @@ export function fillEmptyScenes(
     stockSlot += 1;
   }
 
-  const purpose = project.brief?.purpose?.trim() ?? "";
-  const photoPlaceholder = isPhotoPlaceholderBrief(purpose);
-  let purposeSpent = false;
   const filled: FilledScene[] = [];
   const scenes = ordered.map((scene, index) => {
     const pick = assignments.get(index);
     if (!pick) return scene;
     filled.push({ scene_id: scene.id, media_id: pick.media.media_id, source: pick.source });
-    let caption = scene.caption;
-    // Owner captions stay put. The photo-only fallback leaves cards empty on purpose.
-    if (!caption.trim() && !photoPlaceholder) {
-      const title = pick.media.title;
-      // The purpose line lands once, so the reel does not repeat one sentence.
-      const usePurpose = !title && Boolean(purpose) && !purposeSpent;
-      if (title || usePurpose) {
-        caption = filledCaption(title, usePurpose ? purpose : "");
-        if (usePurpose && caption) purposeSpent = true;
-      }
-    }
-    return {
-      ...scene,
-      media_id: pick.media.media_id,
-      ...(caption !== scene.caption ? { caption } : {})
-    };
+    return { ...scene, media_id: pick.media.media_id };
   });
 
   return {
