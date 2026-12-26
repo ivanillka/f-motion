@@ -96,8 +96,9 @@ Snake_case is canonical. CamelCase aliases (`externalId`, `mediaUrls`,
   - Drop fragments shorter than twelve characters.
   - Keep at most six fragments before any closing CTA scene.
   - If the brief still yields fewer body scenes than the duration plan allows,
-    remaining scenes are filled with short story-role captions (never the raw
-    project title).
+    the remaining scenes stay without a caption (`caption: ""`). F-Motion never
+    invents story-role filler copy or repeats the raw project title; the owner
+    writes those lines in the Studio.
   - `call_to_action`, when present and not generic, becomes the last scene once
     it is not already the last beat or caption line.
 

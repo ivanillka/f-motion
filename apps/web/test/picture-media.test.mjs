@@ -32,7 +32,8 @@ test("pictureMediaForFill returns only the jpeg when the library holds wav takes
     spoken_audio: [{ media_id: "wav-2" }, { media_id: "wav-3" }],
     soundtrack: { media_id: "wav-4", kind: "upload" }
   });
-  assert.deepEqual(picks, [{ media_id: "pic-1", title: "Harbor" }]);
+  // The attribution title never travels with the pick: auto-fill writes no caption.
+  assert.deepEqual(picks, [{ media_id: "pic-1" }]);
 });
 
 test("reservedAudioMediaIds covers voiceover, spoken lines and soundtrack", () => {

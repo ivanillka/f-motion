@@ -2832,7 +2832,8 @@ test("create flow v2: one photo, one line, preview and one-tap actions", async (
     await expect.poll(async () => {
       const scenes = await projectScenes(page);
       return new Set(scenes.map((scene) => scene.caption.trim().toLocaleLowerCase()).filter(Boolean)).size;
-    }, { timeout: 30_000 }).toBeGreaterThan(1);
+    }, { timeout: 30_000 }).toBe(5);
+    await expect(page.getByRole("heading", { name: "Newer changes exist" })).toHaveCount(0);
   }
   const exportBtn = page.locator(".v2-export button", { hasText: "Export" });
   await expect(exportBtn).toBeVisible();

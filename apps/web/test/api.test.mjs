@@ -473,35 +473,31 @@ test("four substantial mystery clauses become four deterministic beats", () => {
   assert.doesNotMatch(scenes.map(({ caption }) => caption).join("\n"), /^(?:make|create|build)\b/imu);
 });
 
-test("one sentence uses visible four-role prompts and fills every caption from story roles", () => {
+test("one sentence uses visible four-role prompts and leaves every caption empty", () => {
   const brief = "A mysterious island rises from the ocean at dawn";
   const scenes = buildStoryboardDraft(brief, ids());
   assert.equal(scenes.length, 4);
-  const captions = scenes.map(({ caption }) => caption);
-  // Role captions stay short and never repeat the full brief/title.
-  assert.equal(captions[0], "Looking closer.");
-  assert.doesNotMatch(captions.join("\n"), /:/);
-  assert.ok(!captions.some((caption) => caption.toLocaleLowerCase().includes("mysterious island")));
-  assert.ok(captions.every((caption) => caption.trim().length > 0), captions.join(" | "));
-  assert.equal(new Set(captions.map((caption) => caption.toLocaleLowerCase())).size, captions.length);
+  // A brief that only names the subject drafts no filler lines: the cards wait
+  // for the owner's Add a short caption instead of inventing story-role copy.
+  assert.deepEqual(scenes.map(({ caption }) => caption), ["", "", "", ""]);
+  assert.ok(scenes.every(({ overlay_look: look }) => look === undefined));
+  assert.ok(!scenes.some(({ caption }) => caption.toLocaleLowerCase().includes("mysterious island")));
   assert.match(scenes[0].visual_prompt, /wide establishing view$/);
   assert.match(scenes[3].visual_prompt, /closing wide shot$/);
 });
 
-test("a short cinematic phrase stays speakable and fills every scene caption", () => {
+test("a short cinematic phrase keeps its visual prompts and leaves captions empty", () => {
   const scenes = buildStoryboardDraft("cosmic dust space travel", ids());
   assert.equal(scenes.length, 4);
-  assert.equal(scenes[0].caption, "Looking closer.");
-  assert.ok(scenes.every(({ caption }) => caption.trim().length > 0));
-  assert.equal(new Set(scenes.map(({ caption }) => caption.toLocaleLowerCase())).size, 4);
-  assert.doesNotMatch(scenes.map(({ caption }) => caption).join("\n"), /:/);
+  assert.ok(scenes.every(({ caption }) => caption === ""));
+  assert.match(scenes[0].visual_prompt, /^cosmic dust space travel\. wide establishing view$/);
   const planned = buildStoryboardDraft("cosmic dust space travel", ids(), {
     goal: "story", audience: "general", structure: "story_arc", tone: "cinematic",
     pace: "balanced", durationSeconds: 15, media: "stock"
   });
-  assert.equal(planned[0].caption, "Looking closer.");
-  assert.ok(planned.every(({ caption }) => caption.trim().length > 0));
-  assert.equal(new Set(planned.map(({ caption }) => caption.toLocaleLowerCase())).size, planned.length);
+  assert.equal(planned.length, 4);
+  assert.ok(planned.every(({ caption }) => caption === ""));
+  assert.match(planned[0].visual_prompt, /cosmic dust space travel/);
 });
 
 test("Unicode, excess clauses, and very short text stay bounded", () => {
@@ -512,8 +508,7 @@ test("Unicode, excess clauses, and very short text stay bounded", () => {
   assert.equal(excess.length, 6);
   const short = buildStoryboardDraft("Hi", ids());
   assert.equal(short.length, 4);
-  assert.equal(short[0].caption, "Looking closer.");
-  assert.ok(short.every(({ caption }) => caption.trim().length > 0));
+  assert.ok(short.every(({ caption }) => caption === ""));
   assert.ok(short.every(({ visual_prompt }) => visual_prompt.length <= 240));
   assert.doesNotMatch(short.map(({ caption }) => caption).join("\n"), /\bHi\b/);
 });
@@ -534,19 +529,16 @@ test("video architecture creates concrete, bounded Pexels searches and complete 
   assert.match(scenes[3].visual_prompt, /dramatic silhouette reveal documentary$/);
   assert.match(scenes[4].visual_prompt, /street dusk fog documentary$/);
   assert.ok(scenes.every(({ visual_prompt }) => visual_prompt.length <= 100));
-  assert.equal(scenes[0].caption, "Looking closer.");
-  assert.ok(scenes.every(({ caption }) => caption.trim().length > 0));
-  assert.equal(new Set(scenes.map(({ caption }) => caption.toLocaleLowerCase())).size, 5);
+  // A bare subject brief leaves the cards caption-empty for the owner to write.
+  assert.ok(scenes.every(({ caption }) => caption === ""));
   assert.deepEqual(scenes.map(({ duration_ms }) => duration_ms), Array(5).fill(6000));
 });
 
-test("mystery murder in san francisco fills every caption on a cinematic mystery plan", () => {
+test("mystery murder in san francisco keeps captions empty on a cinematic mystery plan", () => {
   const brief = "mystery murder in san francisco";
   const scenes = buildStoryboardDraft(brief, ids(), recommendVideoArchitecture(brief));
   assert.equal(scenes.length, 5);
-  assert.equal(scenes[0].caption, "Looking closer.");
-  assert.ok(scenes.every(({ caption }) => caption.trim().length > 0));
-  assert.equal(new Set(scenes.map(({ caption }) => caption.toLocaleLowerCase())).size, 5);
+  assert.ok(scenes.every(({ caption }) => caption === ""));
   assert.ok(!scenes.some(({ caption }) => /mystery murder/i.test(caption)));
   assert.match(scenes[0].visual_prompt, /mysterious murder san francisco/);
   assert.match(scenes[0].visual_prompt, /fog wide aerial establishing cinematic$/);
@@ -562,9 +554,8 @@ test("short vague input is not split into one-word scenes or sent to Pexels as e
     durationSeconds: 30,
     media: "stock"
   });
-  assert.equal(scenes[0].caption, "Looking closer.");
-  assert.ok(scenes.every(({ caption }) => caption.trim().length > 0));
-  assert.equal(new Set(scenes.map(({ caption }) => caption.toLocaleLowerCase())).size, scenes.length);
+  assert.ok(scenes.every(({ caption }) => caption === ""));
+  assert.ok(scenes.every(({ overlay_look: look }) => look === undefined));
   assert.doesNotMatch(scenes.map(({ caption }) => caption).join("\n"), /mystery culs|:/i);
   assert.match(scenes[0].visual_prompt, /^mysterious hooded people european old town fog wide aerial establishing cinematic$/);
   assert.match(scenes[1].visual_prompt, /ancient symbol stone close up cinematic$/);

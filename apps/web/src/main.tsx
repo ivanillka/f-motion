@@ -177,6 +177,8 @@ const connectorRegistry = createConnectorRegistry(DEFAULT_CONNECTORS);
 type Step = "sign-in" | "drafts" | "brief" | "media" | "editor" | "render" | "settings";
 /** One page of draft cards; the rest stay behind the Show all drafts control. */
 const DRAFTS_PAGE_SIZE = 6;
+/** Tries per caption when another studio save takes the revision first. */
+const CAPTION_SET_SAVE_ATTEMPTS = 3;
 /**
  * Sidebar and dock glyphs are drawn inline: the shell ships no icon request and
  * every stroke follows currentColor, so the active item stays rose on rose.
@@ -518,6 +520,7 @@ export function App() {
   const searchAbort = useRef<AbortController | null>(null);
   const candidatesRef = useRef<HTMLDivElement | null>(null);
   const leftEmptyQueue = useRef<Promise<void>>(Promise.resolve());
+  const captionSetQueue = useRef<Promise<void>>(Promise.resolve());
   const [candidates, setCandidates] = useState<PexelsMatch[]>([]);
   const [civitaiCandidates, setCivitaiCandidates] = useState<CivitaiMatch[]>([]);
   const stockSearchQueryRef = useRef("");
@@ -1694,17 +1697,66 @@ export function App() {
     }, 0);
   }
 
+  /**
+   * Applies a caption set one scene at a time. Each update reads the revision
+   * the previous response returned, so every caption in the set is saved.
+   */
   async function applyV2CaptionSet(setId: string) {
-    if (!project) return;
+    const projectId = projectRef.current?.id;
     const set = v2CaptionSets.find((item) => item.id === setId);
-    if (!set) return;
-    const next = applyCaptionSet(project.scenes, set.captions, v2GeneratedCaptions);
+    if (!projectId || !set) return;
+    const generated = v2GeneratedCaptions;
     setV2CaptionSetId(setId);
-    for (const scene of next) {
-      const current = project.scenes.find((item) => item.id === scene.id);
-      if (!current || current.caption === scene.caption) continue;
-      await saveScenePatch(scene.id, { caption: scene.caption });
+    const run = captionSetQueue.current.then(async () => {
+      const current = projectRef.current;
+      if (!current || current.id !== projectId) return;
+      const targets = applyCaptionSet(current.scenes, set.captions, generated).filter((target) =>
+        current.scenes.some((scene) => scene.id === target.id && scene.caption !== target.caption));
+      if (!targets.length) return;
+      setStatus("Saving…");
+      for (const target of targets) {
+        if (await saveSceneCaption(projectId, target.id, target.caption, generated)) continue;
+        setStatus("Scene changes could not be saved.");
+        return;
+      }
+      if (projectRef.current?.id === projectId) setStatus("✓ All changes saved");
+    });
+    captionSetQueue.current = run.catch(() => undefined);
+  }
+
+  /**
+   * Writes one caption at the newest revision. A 409 here is another studio save
+   * landing first, so it adopts that snapshot and tries again instead of asking
+   * the owner to resolve a conflict.
+   */
+  async function saveSceneCaption(
+    projectId: string,
+    sceneId: string,
+    caption: string,
+    generated: readonly string[]
+  ): Promise<boolean> {
+    for (let attempt = 0; attempt < CAPTION_SET_SAVE_ATTEMPTS; attempt += 1) {
+      const current = projectRef.current;
+      if (!current || current.id !== projectId) return true;
+      const scene = current.scenes.find(({ id }) => id === sceneId);
+      if (!scene) return true;
+      // Keep owner spelling: text typed in the meantime stays as it is.
+      const wanted = applyCaptionSet([scene], [caption], generated)[0]?.caption;
+      if (!wanted || wanted === scene.caption) return true;
+      const next = { ...scene, caption: wanted, caption_cues: undefined };
+      try {
+        const updated = await api.command(current.id, current.revision, "update_scene", { scene: next });
+        applyProject(updated);
+        return true;
+      } catch (error) {
+        if (!(error instanceof ApiResponseError) || error.status !== 409) return false;
+        const snapshot = error.body.authoritative_snapshot;
+        if (snapshot && typeof snapshot === "object") {
+          applyProject(snapshot as unknown as ProjectSnapshot);
+        }
+      }
     }
+    return false;
   }
 
   function connectorViews() {
@@ -2657,7 +2709,8 @@ export function App() {
   /**
    * Fills every scene that still has no media: the owner's own library first,
    * spread evenly so the reel does not open on three stock clips, then licensed
-   * stock for the scenes that stay empty. Captions the owner wrote stay put.
+   * stock for the scenes that stay empty. Captions the owner wrote stay put,
+   * and an empty caption stays empty so the scene card shows the hint.
    */
   async function fillEmptyScenesNow(
     snapshot: ProjectSnapshot,
@@ -5744,7 +5797,7 @@ export function App() {
             tabIndex={0}
           >
             <label htmlFor={`caption-${activeScene.id}`}>Caption
-              <input id={`caption-${activeScene.id}`} aria-label={`Scene ${activeSceneNumber} caption`} maxLength={180} value={overlayCaption} onChange={(event) => setOverlayCaption(event.target.value)} onBlur={(event) => void saveScenePatch(activeScene.id, { caption: event.currentTarget.value })} />
+              <input id={`caption-${activeScene.id}`} aria-label={`Scene ${activeSceneNumber} caption`} placeholder="Add a short caption" maxLength={180} value={overlayCaption} onChange={(event) => setOverlayCaption(event.target.value)} onBlur={(event) => void saveScenePatch(activeScene.id, { caption: event.currentTarget.value })} />
             </label>
             <p className="crop-hint">Play and Export keep this caption intact and highlight each word as it is spoken.</p>
             <label htmlFor={`prompt-${activeScene.id}`}>Search
