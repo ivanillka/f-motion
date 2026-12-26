@@ -892,6 +892,25 @@ test("a scene keeps the whole picture when its fit is contain", () => {
 });
 
 
+test("update_scene stores left_empty and rejects non-boolean values", () => {
+  const left = applyCommand(snapshot, command("update_scene", {
+    scene: { ...snapshot.scenes[0], left_empty: true }
+  }));
+  assert.equal(left.scenes[0].left_empty, true);
+  assert.equal(left.scenes[0].caption, "Hello");
+  const cleared = applyCommand(left, command("update_scene", {
+    scene: { ...left.scenes[0], left_empty: false }
+  }, 1));
+  assert.equal(cleared.scenes[0].left_empty, false);
+  assert.throws(
+    () => applyCommand(snapshot, command("update_scene", {
+      scene: { ...snapshot.scenes[0], left_empty: "yes" }
+    })),
+    /invalid (scene|left empty)/
+  );
+});
+
+
 test("the seek helper lands on the export's frame at the start, middle, and end", () => {
   const scene = { ...snapshot.scenes[0], caption: "one two three four", duration_ms: 4000, motion: "zoom" };
   const start = seekSceneVisual(scene, 0);

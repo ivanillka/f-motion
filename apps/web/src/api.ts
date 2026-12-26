@@ -95,6 +95,8 @@ export interface Scene {
   picture?: "stock" | "footage" | "document";
   /** Absent means cover: the frame fills edge to edge. */
   fit?: "cover" | "contain";
+  /** Owner chose to keep this scene without media before export. */
+  left_empty?: boolean;
 }
 
 export interface Soundtrack {

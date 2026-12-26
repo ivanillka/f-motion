@@ -161,6 +161,11 @@ import {
   v2SceneActionsFromRegistry
 } from "./create-flow-v2-ui";
 import {
+  sceneLeftEmptyForDisplay,
+  v2ExportDisabledHint,
+  v2StoryboardStatus
+} from "./create-flow-v2-status";
+import {
   VOICE_RECORD_UNSUPPORTED_MESSAGE,
   voiceRecordErrorMessage,
   voiceRecordSupported
@@ -511,6 +516,8 @@ export function App() {
   const mediaTransition = useRef(0);
   const searchTransition = useRef(0);
   const searchAbort = useRef<AbortController | null>(null);
+  const candidatesRef = useRef<HTMLDivElement | null>(null);
+  const leftEmptyQueue = useRef<Promise<void>>(Promise.resolve());
   const [candidates, setCandidates] = useState<PexelsMatch[]>([]);
   const [civitaiCandidates, setCivitaiCandidates] = useState<CivitaiMatch[]>([]);
   const stockSearchQueryRef = useRef("");
@@ -721,8 +728,10 @@ export function App() {
     mediaTransition.current += 1;
     setSceneMedia({});
     setSceneProgress({});
+    setSceneEmptyReasons({});
     searchAbort.current?.abort();
     setCandidates([]);
+    setCivitaiCandidates([]);
     dismissConflict();
     setJobId("");
     setRenderKind("preview");
@@ -1512,8 +1521,12 @@ export function App() {
     }
     // V2: own files only, empty scenes get one-tap actions (no auto stock fill).
     if (createFlowV2) {
-      setStatus("Preview ready. Fill empty scenes with a one-tap action, or leave them empty.");
-      afterCreateFlowV2Storyboard(projectRef.current ?? current);
+      const latest = projectRef.current ?? current;
+      setStatus(v2StoryboardStatus(
+        latest.scenes.length,
+        latest.scenes.filter((scene) => Boolean(scene.media_id)).length
+      ));
+      afterCreateFlowV2Storyboard(latest);
       return;
     }
     // Own, Civitai, FAL and mix answers keep their guidance line, then the same
@@ -1637,8 +1650,12 @@ export function App() {
     }
     // V2 leaves empty scenes for one-tap actions; own files already attached above.
     if (createFlowV2) {
-      setStatus("Preview ready. Fill empty scenes with a one-tap action, or leave them empty.");
-      afterCreateFlowV2Storyboard(projectRef.current ?? current);
+      const latest = projectRef.current ?? current;
+      setStatus(v2StoryboardStatus(
+        latest.scenes.length,
+        latest.scenes.filter((scene) => Boolean(scene.media_id)).length
+      ));
+      afterCreateFlowV2Storyboard(latest);
       return;
     }
     // Own, Civitai, FAL and mix keep their status line, then free stock can fill
@@ -1714,7 +1731,10 @@ export function App() {
     if (!project) return;
     if (action.kind === "leave_empty") {
       setSceneEmptyReasons((current) => ({ ...current, [sceneId]: "owner_left_empty" }));
-      setStatus("Left empty for this scene.");
+      clearSceneSearchProgress(sceneId);
+      markSceneLeftEmpty(sceneId);
+      setStatus("Saving…");
+      persistSceneLeftEmpty(sceneId);
       return;
     }
     const connector = action.connector;
@@ -1847,7 +1867,9 @@ export function App() {
     setActiveSceneId("");
     setSceneMedia({});
     setSceneProgress({});
+    setSceneEmptyReasons({});
     setCandidates([]);
+    setCivitaiCandidates([]);
     setArchitecture(defaultVideoArchitecture);
     setPendingFiles([]);
     const entry = createEntryState(
@@ -2416,9 +2438,10 @@ export function App() {
         const scene = latest.scenes.find(({ id }) => id === intendedSceneId);
         if (!scene) return false;
         try {
+          const { left_empty: _leftEmpty, ...sceneWithoutLeftEmpty } = scene;
           const updated = await api.command(projectId, latest.revision, "update_scene", {
             scene: {
-              ...scene,
+              ...sceneWithoutLeftEmpty,
               duration_ms: sceneDurationForMedia(media.detected?.duration_ms, scene.duration_ms),
               media_id: assetId,
               ...(options.audioLevel !== undefined ? { audio_level: options.audioLevel } : {})
@@ -2454,6 +2477,98 @@ export function App() {
 
   function noteEmptySceneReason(sceneId: string, reason: EmptySceneReason) {
     setSceneEmptyReasons((current) => ({ ...current, [sceneId]: reason }));
+  }
+
+  /** A saved left_empty flag wins over transient reasons after a reload. */
+  function sceneEmptyReasonFor(scene: Scene): EmptySceneReason | undefined {
+    if (sceneLeftEmptyForDisplay(scene)) return "owner_left_empty";
+    return sceneEmptyReasons[scene.id];
+  }
+
+  /** Manual searches mark one card at a time; other search progress clears. */
+  function markSceneSearchProgress(sceneId: string, progress: "finding" | "inspecting" | undefined) {
+    setSceneProgress((current) => {
+      const next = { ...current };
+      for (const [id, value] of Object.entries(next)) {
+        if (id !== sceneId && (value === "finding" || value === "inspecting")) delete next[id];
+      }
+      if (progress) next[sceneId] = progress;
+      else if (next[sceneId] === "finding" || next[sceneId] === "inspecting") delete next[sceneId];
+      return next;
+    });
+  }
+
+  function clearSceneSearchProgress(sceneId: string) {
+    setSceneProgress((current) => {
+      const value = current[sceneId];
+      if (value !== "finding" && value !== "inspecting") return current;
+      const next = { ...current };
+      delete next[sceneId];
+      return next;
+    });
+  }
+
+  function clearSearchProgress() {
+    setSceneProgress((current) => {
+      const next = { ...current };
+      let changed = false;
+      for (const [id, value] of Object.entries(next)) {
+        if (value !== "finding" && value !== "inspecting") continue;
+        delete next[id];
+        changed = true;
+      }
+      return changed ? next : current;
+    });
+  }
+
+  function markSceneLeftEmpty(sceneId: string) {
+    const current = projectRef.current;
+    if (!current) return;
+    const scene = current.scenes.find(({ id }) => id === sceneId);
+    if (!scene || scene.media_id || scene.left_empty === true) return;
+    applyProject({
+      ...current,
+      scenes: current.scenes.map((item) => item.id === sceneId ? { ...item, left_empty: true } : item)
+    });
+  }
+
+  /** Saves each "Leave it empty" choice at the newest revision, one at a time. */
+  function persistSceneLeftEmpty(sceneId: string) {
+    const projectId = projectRef.current?.id;
+    if (!projectId) return;
+    const run = leftEmptyQueue.current.then(async () => {
+      const current = projectRef.current;
+      if (!current || current.id !== projectId) return;
+      const scene = current.scenes.find(({ id }) => id === sceneId);
+      if (!scene || scene.media_id) return;
+      try {
+        const updated = await api.command(current.id, current.revision, "update_scene", {
+          scene: { ...scene, left_empty: true }
+        });
+        applyProject(updated);
+        const latest = projectRef.current?.scenes.find(({ id }) => id === sceneId);
+        if (latest?.left_empty === true && !latest.media_id) setStatus("Left empty for this scene.");
+      } catch (error) {
+        if (error instanceof ApiResponseError && error.status === 409) {
+          openConflict(error.body.authoritative_snapshot as unknown as ProjectSnapshot, {
+            sceneId,
+            operation: "scene edits"
+          });
+          return;
+        }
+        setStatus("Scene changes could not be saved.");
+        const latestProject = projectRef.current;
+        if (!latestProject || latestProject.id !== projectId) return;
+        const latestScene = latestProject.scenes.find(({ id }) => id === sceneId);
+        if (!latestScene || latestScene.media_id) return;
+        const { left_empty: _drop, ...withoutLeftEmpty } = latestScene;
+        applyProject({
+          ...latestProject,
+          scenes: latestProject.scenes.map((item) => item.id === sceneId ? withoutLeftEmpty : item)
+        });
+      }
+    });
+    leftEmptyQueue.current = run.catch(() => undefined);
   }
 
   async function fillStockStoryboard(
@@ -2534,7 +2649,7 @@ export function App() {
         && !isPictureMediaType(media.detected.type)
       );
       if (!reservedAudio && !readyNonPicture) continue;
-      const { media_id: _drop, ...withoutMedia } = scene;
+      const { media_id: _drop, left_empty: _leftEmpty, ...withoutMedia } = scene;
       current = await api.command(current.id, current.revision, "update_scene", {
         scene: { ...withoutMedia }
       });
@@ -2570,7 +2685,8 @@ export function App() {
         for (const pick of result.filled) {
           const scene = result.scenes.find(({ id }) => id === pick.scene_id);
           if (!scene) continue;
-          current = await api.command(current.id, current.revision, "update_scene", { scene });
+          const { left_empty: _leftEmpty, ...sceneWithoutLeftEmpty } = scene;
+          current = await api.command(current.id, current.revision, "update_scene", { scene: sceneWithoutLeftEmpty });
           applyProject(current);
           setSceneProgress((progress) => ({ ...progress, [scene.id]: "ready" }));
         }
@@ -2793,6 +2909,8 @@ export function App() {
     searchAbort.current = controller;
     const transition = ++searchTransition.current;
     setCandidates([]);
+    setCivitaiCandidates([]);
+    markSceneSearchProgress(sceneId, "finding");
     setStatus("Finding licensed options for this scene…");
     try {
       const body = await api.request<{ results: PexelsMatch[] }>(
@@ -2801,9 +2919,11 @@ export function App() {
       );
       if (transition !== searchTransition.current || activeSceneId !== sceneId) return;
       setCandidates(body.results.slice(0, 3));
+      clearSceneSearchProgress(sceneId);
       setStatus(body.results.length ? "Choose the footage that fits this scene." : "No licensed options found. Refine the footage search.");
     } catch (error) {
       if (!controller.signal.aborted) {
+        clearSceneSearchProgress(sceneId);
         const type = error instanceof ApiResponseError ? error.body.type : undefined;
         setStatus(type === "pexels_not_connected"
           ? "Connect your Pexels API key in Settings, or upload your own media."
@@ -2818,6 +2938,7 @@ export function App() {
     const query = stockSearchQueryRef.current || scene?.visual_prompt?.trim().slice(0, 100);
     if (!scene || !query) return;
     setBusy(true);
+    markSceneSearchProgress(sceneId, "inspecting");
     setStatus(`Copying video by ${candidate.creator} for inspection…`);
     try {
       void api.request(`/api/projects/${project.id}/scenes/${sceneId}/media/pexels/feedback`, {
@@ -2844,6 +2965,7 @@ export function App() {
         ? "Connect your Pexels API key in Settings, or upload your own media."
         : "That licensed visual could not be attached. Choose another or try again.");
     } finally {
+      clearSceneSearchProgress(sceneId);
       setBusy(false);
     }
   }
@@ -2882,8 +3004,10 @@ export function App() {
     searchAbort.current = controller;
     const transition = ++searchTransition.current;
     setCivitaiCandidates([]);
+    setCandidates([]);
     setCivitaiCursor(undefined);
     setCivitaiModelId(undefined);
+    markSceneSearchProgress(sceneId, "finding");
     setStatus(mediaType === "video"
       ? "Finding safe Civitai videos for this scene…"
       : "Finding safe Civitai images for this scene…");
@@ -2896,11 +3020,13 @@ export function App() {
       setCivitaiCandidates(body.results);
       setCivitaiCursor(body.next_cursor);
       setCivitaiModelId(body.model_id);
+      clearSceneSearchProgress(sceneId);
       setStatus(body.results.length
         ? (mediaType === "video" ? "Choose the video that fits this scene." : "Choose the image that fits this scene.")
         : (mediaType === "video" ? "No safe Civitai videos found. Refine the search." : "No safe Civitai images found. Refine the search."));
     } catch (error) {
       if (!controller.signal.aborted) {
+        clearSceneSearchProgress(sceneId);
         const type = error instanceof ApiResponseError ? error.body.type : undefined;
         setStatus(type === "civitai_not_connected"
           ? "Connect a Civitai API key in Settings to use this NSFW level, or choose None or Soft."
@@ -2944,6 +3070,7 @@ export function App() {
     if (!scene || !query) return;
     setBusy(true);
     const video = civitaiMatchIsVideo(candidate);
+    markSceneSearchProgress(sceneId, "inspecting");
     setStatus(`Copying ${video ? "video" : "image"} by ${candidate.creator} for inspection…`);
     try {
       const body = await api.request<{ asset: { id: string } }>(`/api/projects/${project.id}/media/civitai`, {
@@ -2959,6 +3086,7 @@ export function App() {
         ? "Connect a Civitai API key in Settings to use this NSFW level, or choose None or Soft."
         : `That Civitai ${video ? "video" : "image"} could not be attached. Choose another or try again.`);
     } finally {
+      clearSceneSearchProgress(sceneId);
       setBusy(false);
     }
   }
@@ -3663,9 +3791,10 @@ export function App() {
     setBusy(true);
     try {
       const media = falGenJob.result_media;
+      const { left_empty: _leftEmpty, ...sceneWithoutLeftEmpty } = scene;
       const updated = await api.command(project.id, project.revision, "update_scene", {
         scene: {
-          ...scene,
+          ...sceneWithoutLeftEmpty,
           duration_ms: sceneDurationForMedia(media.detected?.duration_ms, scene.duration_ms),
           media_id: media.id
         }
@@ -3867,8 +3996,9 @@ export function App() {
     setBusy(true);
     try {
       const media = falVideoJob.result_media;
+      const { left_empty: _leftEmpty, ...sceneWithoutLeftEmpty } = scene;
       const updated = await api.command(project.id, project.revision, "update_scene", {
-        scene: { ...scene, media_id: media.id }
+        scene: { ...sceneWithoutLeftEmpty, media_id: media.id }
       });
       applyProject(updated);
       setSceneMedia((current) => ({ ...current, [media.id]: media }));
@@ -3913,6 +4043,7 @@ export function App() {
   const activeScene = project?.scenes.find(({ id }) => id === activeSceneId)
     ?? project?.scenes[0]; // read-only fallback for an old/recovered selection
   const activeSceneNumber = activeScene ? activeScene.order + 1 : 0;
+  const activeEmptyReason = activeScene ? sceneEmptyReasonFor(activeScene) : undefined;
   const activeMediaId = activeScene?.media_id;
   const activeMediaRaw = activeMediaId ? sceneMedia[activeMediaId] : undefined;
   const activeMediaIsPicture = isReadyPictureMedia(activeMediaRaw);
@@ -3960,6 +4091,16 @@ export function App() {
     scenePictureReady(scene.media_id, sceneMedia)));
   const allScenesHavePreview = Boolean(project?.scenes.length && project.scenes.every((scene) =>
     scenePictureReady(scene.media_id, sceneMedia) && scenePreviewUrl(sceneMedia[scene.media_id!])));
+  const v2ExportBlockingOrders = project
+    ? project.scenes
+      .filter((scene) => !scenePictureReady(scene.media_id, sceneMedia) && !sceneEmptyReasonFor(scene))
+      .map((scene) => scene.order + 1)
+    : [];
+  const v2ExportHint = v2ExportDisabledHint(v2ExportBlockingOrders);
+  useEffect(() => {
+    if (!candidates.length && !civitaiCandidates.length) return;
+    candidatesRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [candidates, civitaiCandidates, activeSceneId]);
   // One clock for the whole stage: the picture, the crop, the mark and the
   // spoken word all seek from this elapsed time, so a scrub lands on the frame
   // the export renders at the same time.
@@ -4863,7 +5004,7 @@ export function App() {
             disabled={busy}
             onClick={() => setPhotosToReelOpen((open) => !open)}
           >Photos to reel</button>
-          <button className="secondary" disabled={!allScenesHaveMedia} onClick={() => void requestRender("final")}>Export video</button>
+          <button className="secondary" disabled={!allScenesHaveMedia} title={!allScenesHaveMedia ? "Add media to every scene before you export." : undefined} onClick={() => void requestRender("final")}>Export video</button>
         </div>
       </div>
 
@@ -4976,8 +5117,8 @@ export function App() {
         );
         const previewUrl = pictureReady ? scenePreviewUrl(media) : undefined;
         const emptyReason = notPicture
-          ? (sceneEmptyReasons[scene.id] ?? "not_a_picture")
-          : sceneEmptyReasons[scene.id];
+          ? (sceneEmptyReasonFor(scene) ?? "not_a_picture")
+          : sceneEmptyReasonFor(scene);
         const videoPreparing = falVideoJob?.scene_id === scene.id && falGenerationActive(falVideoJob.state);
         const imagePreparing = falGenJob?.scene_id === scene.id && falGenerationActive(falGenJob.state);
         const preparing = videoPreparing || imagePreparing;
@@ -4997,6 +5138,8 @@ export function App() {
             searchAbort.current?.abort();
             searchTransition.current += 1;
             setCandidates([]);
+            setCivitaiCandidates([]);
+            clearSearchProgress();
             seekLivePreview(scene.id, 0);
           }}
         >
@@ -5432,7 +5575,7 @@ export function App() {
 
         <div className="scene-controls">
           <h2>Scene {activeSceneNumber}</h2>
-          {createFlowV2 && !scenePictureReady(activeScene.media_id, sceneMedia) && !sceneEmptyReasons[activeScene.id] && (
+          {createFlowV2 && !scenePictureReady(activeScene.media_id, sceneMedia) && !activeEmptyReason && (
             <CreateFlowV2SceneActions
               actions={v2SceneActionsFromRegistry(connectorViews())}
               busy={busy}
@@ -5502,8 +5645,8 @@ export function App() {
                 }
                 if (voiceover && !busy) void saveVoiceover(null);
               }}
-              enabled={project.scenes.every((scene) =>
-                scenePictureReady(scene.media_id, sceneMedia) || Boolean(sceneEmptyReasons[scene.id]))}
+              enabled={v2ExportBlockingOrders.length === 0}
+              disabledReason={v2ExportHint}
               busy={busy}
               onExport={() => void requestRender("final")}
             />
@@ -5631,11 +5774,11 @@ export function App() {
             {activeScene.picture === "stock" ? <p>This shot is stock footage.</p> : null}
             {activeScene.picture === "footage" ? <p>This shot is AI footage. Generate a still, then animate it.</p> : null}
             {activeScene.picture === "document" ? <p>This shot is a diagram: a simple drawn scheme or plan. Generate an AI image.</p> : null}
-            {(!activeMediaIsPicture && activeMediaRaw?.state === "ready") || sceneEmptyReasons[activeScene.id] ? (
+            {(!activeMediaIsPicture && activeMediaRaw?.state === "ready") || activeEmptyReason ? (
               <p className="crop-hint" role="status">{EMPTY_SCENE_REASON_TEXT[
                 (!activeMediaIsPicture && activeMediaRaw?.state === "ready")
-                  ? (sceneEmptyReasons[activeScene.id] ?? "not_a_picture")
-                  : sceneEmptyReasons[activeScene.id]!
+                  ? (activeEmptyReason ?? "not_a_picture")
+                  : activeEmptyReason!
               ]}</p>
             ) : null}
             <button className={!pexelsCredential?.connected ? "locked-feature" : undefined}
@@ -5719,7 +5862,7 @@ export function App() {
       </div>
     </div>
 
-      {candidates.length > 0 && <div className="candidates" aria-label={`Licensed media options for scene ${activeSceneNumber}`}>{candidates.map((candidate) => <article key={candidate.id} className="candidate">
+      {candidates.length > 0 && <div ref={candidatesRef} className="candidates" aria-label={`Licensed media options for scene ${activeSceneNumber}`}>{candidates.map((candidate) => <article key={candidate.id} className="candidate">
         <div className="candidate-preview">
           <img src={candidate.previewUrl} alt={`Pexels preview by ${candidate.creator}`} />
           {candidate.fit != null && <span className="fit-badge">{candidate.fit}% match</span>}
@@ -5728,7 +5871,7 @@ export function App() {
         <button disabled={busy} onClick={() => void selectStock(activeScene.id, candidate)}>Select for scene {activeSceneNumber}</button>
       </article>)}</div>}
 
-      {!civitaiUnavailable && civitaiCandidates.length > 0 && <div className="candidates" onScroll={onCivitaiCandidatesScroll} aria-label={`Safe Civitai ${civitaiSearchMediaType === "video" ? "video" : "image"} options for scene ${activeSceneNumber}`}>
+      {!civitaiUnavailable && civitaiCandidates.length > 0 && <div ref={candidatesRef} className="candidates" onScroll={onCivitaiCandidatesScroll} aria-label={`Safe Civitai ${civitaiSearchMediaType === "video" ? "video" : "image"} options for scene ${activeSceneNumber}`}>
         <p className="crop-hint">{civitaiSearchMediaType === "video" ? civitaiVideoRightsNotice : civitaiRightsNotice}</p>
         {civitaiCandidates.map((candidate) => {
           const video = civitaiMatchIsVideo(candidate);

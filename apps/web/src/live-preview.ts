@@ -31,6 +31,7 @@ export interface LivePreviewScene {
   overlay_look?: "caption" | "title" | "poster" | "spoken";
   media_has_own_text?: boolean;
   fit?: "cover" | "contain";
+  left_empty?: boolean;
 }
 
 /** The brief fields that decide motion, mark size, and the moved frame. */

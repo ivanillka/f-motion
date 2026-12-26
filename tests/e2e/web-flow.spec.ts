@@ -35,6 +35,7 @@ interface StudioScene {
   fit?: string;
   duration_ms: number;
   media_id?: string;
+  left_empty?: boolean;
   audio_level?: number;
   overlay_look?: string;
 }
@@ -2873,4 +2874,85 @@ test("create flow v2: one photo, one line, preview and one-tap actions", async (
     const bottomSafe = frame.y + frame.height * 0.8;
     return box.y >= topSafe - 1 && box.y + box.height <= bottomSafe + 1;
   }).toBe(true);
+});
+
+test("create flow v2 keeps empty-reel feedback honest and remembers Leave it empty", async ({ page }) => {
+  await mockE2eStorageWithStill(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => {
+    try { localStorage.removeItem("fengine-create-flow-v2"); } catch { /* ignore */ }
+  });
+  await page.goto("/app/?flow=v2");
+  await page.getByRole("button", { name: "Email me a magic link" }).click();
+  await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
+  await page.getByRole("button", { name: "Create new video" }).click();
+  await expect(page.locator('[data-create-flow="v2"]')).toBeVisible();
+  await page.getByLabel("One line for this reel").fill("quiet morning studio walkthrough");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("heading", { name: "Storyboard" })).toBeVisible({ timeout: 60_000 });
+  await expect.poll(async () => (await projectScenes(page)).length, { timeout: 60_000 }).toBe(5);
+  if (await page.getByRole("button", { name: "Pause preview" }).count()) {
+    await page.getByRole("button", { name: "Pause preview" }).click({ force: true });
+  }
+  expect((await projectScenes(page)).every((scene) => !scene.media_id)).toBe(true);
+  await expect(page.getByRole("status").filter({ hasText: "Storyboard ready with no media yet" })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("Preview ready");
+  const exportSection = page.locator(".v2-export");
+  await expect(exportSection.getByRole("status")).toHaveText(
+    "Scenes 1, 2, 3, 4, 5 still need media. Add a picture or choose Leave it empty for each scene before you export."
+  );
+  await expect(exportSection.getByRole("button", { name: "Export" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Edit scene 2" }).click();
+  const sceneTwoActions = page.getByRole("group", { name: "Fill this scene" });
+  await expect(sceneTwoActions).toBeVisible({ timeout: 30_000 });
+  await sceneTwoActions.getByRole("button", { name: "Leave it empty" }).evaluate((element: HTMLElement) => element.click());
+  await expect.poll(async () => (await projectScenes(page))[1]?.left_empty).toBe(true);
+  await expect(page.getByRole("group", { name: "Fill this scene" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit scene 2" })).toContainText("Left empty on purpose");
+  await page.getByRole("tab", { name: "Media" }).evaluate((element: HTMLElement) => element.click());
+  await expect(page.locator(".scene-controls").getByRole("status").filter({ hasText: "Left empty on purpose" })).toBeVisible();
+
+  const projectId = await page.evaluate(() => localStorage.getItem("fengine-project"));
+  expect(projectId).toBeTruthy();
+  await page.reload();
+  await openDraftCard(page, projectId!);
+  await expect(page.getByRole("heading", { name: "Storyboard" })).toBeVisible({ timeout: 60_000 });
+  if (await page.getByRole("button", { name: "Pause preview" }).count()) {
+    await page.getByRole("button", { name: "Pause preview" }).click({ force: true });
+  }
+  await expect.poll(async () => (await projectScenes(page))[1]?.left_empty, { timeout: 60_000 }).toBe(true);
+  await expect(page.getByRole("button", { name: "Edit scene 2" })).toContainText("Left empty on purpose");
+  await expect(page.locator(".v2-export").getByRole("status")).toHaveText(
+    "Scenes 1, 3, 4, 5 still need media. Add a picture or choose Leave it empty for each scene before you export."
+  );
+  await page.getByRole("button", { name: "Edit scene 2" }).click();
+  await expect(page.getByRole("heading", { name: "Scene 2", level: 2 })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("group", { name: "Fill this scene" })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Media" }).evaluate((element: HTMLElement) => element.click());
+  await expect(page.locator(".scene-controls").getByRole("status").filter({ hasText: "Left empty on purpose" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit scene 1" }).click();
+  await expect(page.getByRole("heading", { name: "Scene 1", level: 2 })).toBeVisible({ timeout: 15_000 });
+  await page.route(/\/api\/pexels\/search\?/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await route.continue();
+  });
+  const searchPexels = page.getByRole("group", { name: "Fill this scene" }).getByRole("button", { name: "Search Pexels" });
+  await searchPexels.scrollIntoViewIfNeeded();
+  await searchPexels.evaluate((element: HTMLElement) => element.click());
+  await expect(page.getByRole("button", { name: "Edit scene 1" })).toContainText("Finding…");
+  await expect(page.getByRole("button", { name: "Edit scene 1" })).toContainText("finding");
+  await expect(page.getByRole("button", { name: "Select for scene 1" }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".candidates")).toBeInViewport({ ratio: 0.5 });
+
+  await page.route(/\/api\/projects\/[^/]+\/media\/pexels$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    return route.continue();
+  });
+  await page.getByRole("button", { name: "Select for scene 1" }).first().evaluate((element: HTMLElement) => element.click());
+  await expect(page.getByRole("button", { name: "Edit scene 1" })).toContainText("Checking…");
+  await expect(page.getByRole("status").filter({ hasText: /Scene media selected · video by Fixture \d+ on Pexels/ })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => Boolean((await projectScenes(page))[0]?.media_id)).toBe(true);
 });
