@@ -223,13 +223,14 @@ test("direct, story, and rhythm concepts produce observably different multi-scen
   });
   assert.deepEqual(plans.map((scenes) => scenes.length), [4, 5, 6]);
   assert.deepEqual(plans.map((scenes) => scenes.reduce((sum, scene) => sum + scene.duration_ms, 0)), [15_000, 30_000, 45_000]);
-  assert.notDeepEqual(plans[0].map(({ caption }) => caption), plans[1].map(({ caption }) => caption));
+  assert.notDeepEqual(plans[0].map(({ visual_prompt }) => visual_prompt), plans[1].map(({ visual_prompt }) => visual_prompt));
   assert.notDeepEqual(plans[1].map(({ visual_prompt }) => visual_prompt), plans[2].map(({ visual_prompt }) => visual_prompt));
   for (const scenes of plans) {
-    for (const { caption } of scenes) {
-      assert.doesNotMatch(caption, /:/u, caption);
-      assert.ok(caption.trim().split(/\s+/u).length <= 6, caption);
-      assert.match(caption, /[.!?]$/u, caption);
+    // A bare subject brief drafts no filler captions: the owner writes them in the Studio.
+    assert.ok(scenes.every(({ caption }) => caption === ""));
+    assert.ok(scenes.every(({ overlay_look: look }) => look === undefined));
+    for (const { visual_prompt: visualPrompt } of scenes) {
+      assert.ok(visualPrompt.length > 0 && visualPrompt.length <= 240, visualPrompt);
     }
   }
 });
@@ -622,7 +623,9 @@ test("a planned reel does not add a closing question until the brief has one", (
   const brief = { purpose: "Calm studio introduction for a product launch", audience: "Customers", tone: "Warm" };
   const scenes = planStoryboardScenes(brief, "direct", () => `cta-${++id}`);
   assert.notEqual(scenes.at(-1).caption, "What would you add?");
-  assert.equal(scenes[0].overlay_look, "spoken");
+  // No written line means no caption and no spoken look on that scene.
+  assert.equal(scenes[0].caption, "");
+  assert.equal(scenes[0].overlay_look, undefined);
   assert.ok(scenes.every((scene) => scene.overlay_look !== "title"));
   assert.equal(scenes.reduce((sum, scene) => sum + scene.duration_ms, 0), 15_000);
   id = 0;
@@ -783,7 +786,8 @@ test("a mix reel assigns stock, AI footage, and a diagram without dropping the r
   }, "direct", () => "scene");
   assert.deepEqual(scenes.map((scene) => scene.picture), ["stock", "footage", "document", "stock"]);
   assert.equal(scenes[0].picture, "stock");
-  assert.equal(scenes[0].overlay_look, "spoken");
+  assert.equal(scenes[0].caption, "");
+  assert.equal(scenes[0].overlay_look, undefined);
   assert.notEqual(scenes.at(-1).caption, "What would you add?");
   const asked = planStoryboardScenes({
     purpose: "Launch the harbor product for customers",
@@ -1070,7 +1074,7 @@ test("fillEmptyScenes leaves empty captions empty instead of inventing a line", 
   assert.deepEqual(result.scenes.map(({ media_id }) => media_id), ["m1", "m2", "m3"]);
 });
 
-test("a short brief fills every scene with distinct story-role captions", () => {
+test("a short brief leaves captions empty instead of inventing story-role lines", () => {
   let id = 0;
   const scenes = buildStoryboardDraft(
     "dating firs time",
@@ -1078,17 +1082,16 @@ test("a short brief fills every scene with distinct story-role captions", () => 
     { goal: "story", audience: "general", structure: "story_arc", tone: "cinematic", pace: "balanced", durationSeconds: 30, media: "stock" }
   );
   assert.equal(scenes.length, 5);
-  const captions = scenes.map(({ caption }) => caption);
-  assert.ok(captions.every((caption) => caption.trim().length > 0), captions.join(" | "));
-  assert.equal(new Set(captions.map((caption) => caption.toLocaleLowerCase())).size, captions.length);
-  for (const caption of captions) {
-    assert.doesNotMatch(caption, /dating firs time/i, caption);
-    assert.doesNotMatch(caption, /:/u, caption);
-    assert.ok(caption.trim().split(/\s+/u).length <= 6, caption);
-    assert.ok(caption.length <= 120, caption);
-    assert.match(caption, /[.!?]$/u, caption);
-    assert.equal(caption.includes("\u2014"), false, caption);
-    assert.doesNotMatch(caption, /^(?:make|create|build)\b/iu, caption);
+  // No written copy means no caption: the card shows the Add a short caption hint.
+  assert.ok(scenes.every(({ caption }) => caption === ""));
+  assert.ok(scenes.every(({ overlay_look: look }) => look === undefined));
+  // Visual prompts still carry the story roles.
+  assert.match(scenes[0].visual_prompt, /wide aerial establishing cinematic$/);
+  assert.match(scenes[4].visual_prompt, /memorable wide closing cinematic$/);
+  for (const { visual_prompt: visualPrompt } of scenes) {
+    assert.ok(visualPrompt.length <= 240, visualPrompt);
+    assert.doesNotMatch(visualPrompt, /:/u, visualPrompt);
+    assert.equal(visualPrompt.includes("\u2014"), false, visualPrompt);
   }
 });
 

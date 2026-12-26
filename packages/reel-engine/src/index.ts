@@ -363,38 +363,6 @@ function shotMsForLine(line: string): number {
   return Math.min(15_000, Math.max(500, words * 380));
 }
 
-/**
- * Short narrative beats used when a brief yields fewer captions than scenes.
- * Prefer the role alone so cards do not repeat the title or glue with a colon.
- */
-const STORY_CAPTION_ROLES = [
-  "looking closer",
-  "the turn that matters",
-  "finding the rhythm",
-  "what happens next",
-  "where it lands",
-  "the moment that stays"
-] as const;
-
-const ROLE_CAPTION_MAX_WORDS = 6;
-
-/** Sentence-case role caption, at most six words, never the project title. */
-function captionFromStoryRole(topic: string, role: string, seen: Set<string>): string {
-  const subjectKey = stripOverlayNoise(topic)
-    .replace(/[.!?]+$/u, "")
-    .trim()
-    .toLocaleLowerCase();
-  const words = stripOverlayNoise(role).replace(/[.!?]+$/u, "").trim().split(/\s+/u).filter(Boolean)
-    .slice(0, ROLE_CAPTION_MAX_WORDS);
-  if (!words.length) return "";
-  const phrase = `${words[0]![0]!.toLocaleUpperCase()}${words[0]!.slice(1)}${words.length > 1 ? ` ${words.slice(1).join(" ")}` : ""}`;
-  const caption = `${phrase}.`;
-  const key = phrase.toLocaleLowerCase();
-  if (!key || key === subjectKey || seen.has(key) || isGenericCta(caption)) return "";
-  seen.add(key);
-  return caption;
-}
-
 function fillCaptions(brief: string, source: StoryboardSource, sceneCount: number, cta: string): string[] {
   const bodyCount = cta ? Math.max(0, sceneCount - 1) : sceneCount;
   // "Video from 5 photos" is a stand-in for an empty brief, not copy for a card.
@@ -430,26 +398,15 @@ function fillCaptions(brief: string, source: StoryboardSource, sceneCount: numbe
   // Only free-form sentences are normalized into a full plain sentence.
   for (const part of titleParts) push(part, titleParts.length === 1);
   if (!unique.length && narrative) push(narrative, true);
-  const topic = narrative || brief.trim();
   const titleKey = stripOverlayNoise(brief).replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
   // Drop any unique line that is only the project title so cards stay distinct.
   const withoutTitle = unique.filter((caption) => {
     const key = caption.replace(/[.!?]+$/u, "").trim().toLocaleLowerCase();
     return key !== titleKey;
   });
-  const captions: string[] = [];
-  let roleSlot = 0;
-  for (let order = 0; order < bodyCount; order += 1) {
-    const written = withoutTitle[order] ?? "";
-    if (written) {
-      captions.push(written);
-      continue;
-    }
-    // Short briefs fill remaining scenes from story roles alone, never the title.
-    const role = STORY_CAPTION_ROLES[roleSlot % STORY_CAPTION_ROLES.length] ?? "what happens next";
-    roleSlot += 1;
-    captions.push(isPhotoPlaceholderBrief(brief) ? "" : captionFromStoryRole(topic, role, seen));
-  }
+  // A scene without a written line keeps an empty caption: the owner writes it
+  // in the Studio, and no filler copy is invented from story roles.
+  const captions = Array.from({ length: bodyCount }, (_, order) => withoutTitle[order] ?? "");
   if (cta) captions.push(cta);
   return captions;
 }

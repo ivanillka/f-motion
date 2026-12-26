@@ -6,7 +6,9 @@ import {
   SPOKEN_TAKE_MAX_MS,
   SPOKEN_TAKE_PAD_MS,
   SPOKEN_VOICE,
+  spokenCaption,
   spokenLineKey,
+  spokenLineSlots,
   spokenLinesToGenerate,
   spokenMixKey,
   spokenNarrationReady,
@@ -67,6 +69,22 @@ test("spoken line keys ignore case and a second open of the same line needs no n
     scenes: [{ ...scenes[0], overlay_look: "caption" }],
     brief: {}
   }), true);
+});
+
+test("narration skips scenes whose caption is empty", () => {
+  const scenes = [
+    spoken("s1", ""),
+    spoken("s2", "   "),
+    { ...spoken("s3", ""), overlay_look: undefined },
+    spoken("s4", "Read the full post.")
+  ];
+  // An empty caption has nothing to say, even on a scene marked Spoken.
+  assert.equal(spokenCaption(scenes[0]), "");
+  assert.equal(spokenCaption(scenes[1]), "");
+  assert.deepEqual(spokenLineSlots(scenes).map(({ text }) => text), ["Read the full post."]);
+  // A storyboard with no spoken line must not synthesize anything.
+  assert.equal(spokenMixKey([spoken("s1", ""), spoken("s2", "  ")]), "");
+  assert.equal(spokenNarrationReady({ scenes: [spoken("s1", "")], brief: {} }), true);
 });
 
 test("a take sets the spoken scene length, with its own cue window", () => {

@@ -327,9 +327,9 @@ The visual system must support these product truths:
 - Studio auto-fill fills every scene the owner left empty from their own ready
   media first, then licensed Pexels stock; safe Civitai videos join only while
   the owner turns that on in Settings, and a scene that already has media is
-  never replaced. Auto-fill never writes a caption: an empty scene keeps an
-  empty caption and shows the Add a short caption hint until the owner writes
-  one.
+  never replaced. Neither storyboard creation nor auto-fill writes a caption:
+  a scene without a written line keeps an empty caption, stays silent in
+  narration, and shows the Add a short caption hint until the owner writes one.
 - AI stills are an explicit per-scene fallback after own media and Pexels;
   results are reviewed and attached by the user, never auto-filled.
 - AI video animates one already-approved still for one scene after quote and
