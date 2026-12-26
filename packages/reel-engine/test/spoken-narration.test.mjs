@@ -87,7 +87,7 @@ test("narration skips scenes whose caption is empty", () => {
   assert.equal(spokenNarrationReady({ scenes: [spoken("s1", "")], brief: {} }), true);
 });
 
-test("a take sets the spoken scene length, with its own cue window", () => {
+test("a take length and cue window follow its own audio", () => {
   assert.equal(spokenSceneMsForTake(1_500), 1_500 + SPOKEN_TAKE_PAD_MS);
   assert.equal(spokenSceneMsForTake(1_500.4), 1_501 + SPOKEN_TAKE_PAD_MS);
   // A short take still gets the smallest scene, and the clamp still caps a long one.
@@ -126,6 +126,31 @@ test("a take sets the spoken scene length, with its own cue window", () => {
   );
 });
 
+test("a spoken scene keeps its beat and grows only when the take needs more", () => {
+  const kept = spokenSceneTiming(spoken("s1", "How to install claude on pc.", 6000), 2_350);
+  assert.equal(kept.duration_ms, 6000);
+  assert.deepEqual(kept.caption_cues, [
+    { text: "How to install claude on pc.", start_ms: 0, end_ms: 2_350 }
+  ]);
+  // A short beat grows to the take plus the breath, and so does a longer beat.
+  assert.equal(spokenSceneTiming(spoken("s2", "Read the full post.", 2_000), 2_350).duration_ms, 2_470);
+  assert.equal(spokenSceneTiming(spoken("s3", "Read the full post.", 6000), 8_000).duration_ms, 8_120);
+  // A take past the clamp is still an error: resampling it would change its pitch.
+  assert.throws(
+    () => spokenSceneTiming(spoken("s4", "Read the full post.", 6000), 15_001),
+    /over the 15000ms scene limit/
+  );
+  // Scene 2's line starts at the end of scene 1's kept beat, not at the take.
+  const scenes = [
+    { ...spoken("s1", "How to install claude on pc.", 6000), duration_ms: kept.duration_ms },
+    spoken("s2", "Then open the gallery.", 6000)
+  ];
+  assert.deepEqual(
+    spokenLineSlots(scenes).map(({ startMs, durationMs }) => [startMs, durationMs]),
+    [[0, 6000], [6000, 6000]]
+  );
+});
+
 test("spoken scene timing reaches the snapshot through update_voiceover", () => {
   const snapshot = {
     schema_version: 1,
@@ -138,7 +163,7 @@ test("spoken scene timing reaches the snapshot through update_voiceover", () => 
   const timing = spokenSceneTiming(snapshot.scenes[0], 1_500);
   assert.deepEqual(timing, {
     id: "s5",
-    duration_ms: 1_620,
+    duration_ms: 6000,
     caption_cues: [{ text: "Read the full post.", start_ms: 0, end_ms: 1_500 }]
   });
   const key = spokenMixKey(snapshot.scenes);
@@ -153,10 +178,14 @@ test("spoken scene timing reaches the snapshot through update_voiceover", () => 
       scene_timing: [timing]
     }
   });
-  assert.equal(updated.scenes[0].duration_ms, 1_620);
+  assert.equal(updated.scenes[0].duration_ms, 6000);
   assert.deepEqual(updated.scenes[0].caption_cues, timing.caption_cues);
-  // The measured length is part of the mix fingerprint, so the old guess never matches.
-  assert.notEqual(spokenMixKey(updated.scenes), key);
+  // The scene keeps its beat, so the mix fingerprint stays on the same timeline.
+  assert.equal(spokenMixKey(updated.scenes), key);
+  // A scene that has to grow for its take does change the mix fingerprint.
+  const grown = { ...snapshot.scenes[0], duration_ms: spokenSceneTiming(spoken("s5", "Read the full post.", 1_000), 1_500).duration_ms };
+  assert.equal(grown.duration_ms, 1_620);
+  assert.notEqual(spokenMixKey([grown]), spokenMixKey([{ ...snapshot.scenes[0], duration_ms: 1_000 }]));
 
   const again = { ...snapshot, revision: updated.revision };
   const command = (payload) => ({
