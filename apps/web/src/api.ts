@@ -97,6 +97,17 @@ export interface Scene {
   fit?: "cover" | "contain";
   /** Owner chose to keep this scene without media before export. */
   left_empty?: boolean;
+  kind?: "picture" | "title" | "code" | "terminal" | "bullets" | "cta";
+  card_heading?: string;
+  card_body?: string;
+  code_text?: string;
+  code_lang?: string;
+  code_highlight_line?: number;
+  terminal_command?: string;
+  terminal_output?: string;
+  bullet_items?: string[];
+  cta_line?: string;
+  cta_small_print?: string;
 }
 
 export interface Soundtrack {

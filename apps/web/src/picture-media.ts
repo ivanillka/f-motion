@@ -1,3 +1,10 @@
+import {
+  isCardSceneKind,
+  sceneCardContentReady,
+  sceneKindOf,
+  type SceneKind
+} from "@f-engine/contracts";
+
 /**
  * Picture-slot helpers: a scene picture is only an image or video.
  * Voice takes, spoken lines and music beds stay out of fill and attach.
@@ -91,6 +98,28 @@ export function scenePictureReady(
 ): boolean {
   if (!mediaId) return false;
   return isReadyPictureMedia(mediaById[mediaId]);
+}
+
+export type SceneReadinessInput = {
+  kind?: SceneKind;
+  media_id?: string;
+  card_heading?: string;
+  card_body?: string;
+  code_text?: string;
+  terminal_command?: string;
+  bullet_items?: string[];
+  cta_line?: string;
+};
+
+/** True when the scene can preview and export (picture media or card text). */
+export function sceneVisualReady(
+  scene: SceneReadinessInput,
+  mediaById: Readonly<Record<string, DetectedMedia | undefined>>
+): boolean {
+  if (isCardSceneKind(sceneKindOf(scene))) {
+    return sceneCardContentReady(scene as Parameters<typeof sceneCardContentReady>[0]);
+  }
+  return scenePictureReady(scene.media_id, mediaById);
 }
 
 export const ATTACH_NOT_PICTURE = "That file is audio, not a picture. Pick an image or video for this scene.";

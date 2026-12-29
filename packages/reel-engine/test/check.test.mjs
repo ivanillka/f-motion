@@ -59,6 +59,20 @@ test("an empty storyboard is an error", () => {
   assert.equal(report.errors[0].scene_id, undefined);
 });
 
+test("title card scenes pass check without media", () => {
+  const report = checkProject(
+    snapshot([
+      scene({
+        media_id: undefined,
+        kind: "title",
+        card_heading: "Hello cards"
+      })
+    ]),
+    { media: {} }
+  );
+  assert.deepEqual(report.errors, []);
+});
+
 test("media must exist and be ready", () => {
   const report = checkProject(
     snapshot([

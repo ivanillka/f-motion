@@ -356,6 +356,25 @@ test("queue recovery contract uses idempotent result key", () => {
   results.complete("leased-job", { worker: "killed" });
   assert.equal(results.complete("leased-job", { worker: "replacement" }).worker, "killed");
 });
+test("title card render plan burns ass without scene media", () => {
+  const titleSnapshot = {
+    ...snapshot,
+    scenes: [{
+      ...snapshot.scenes[0],
+      media_id: undefined,
+      kind: "title",
+      card_heading: "Explainer title",
+      caption: ""
+    }]
+  };
+  const report = checkProject(titleSnapshot, { media: {} });
+  assert.deepEqual(report.errors, []);
+  const job = buildRenderJob(titleSnapshot, "preview.mp4", {}, "/tmp/card-job");
+  assert.match(job.clips[0].args.join(" "), /color=c=#202027/);
+  assert.match(job.clips[0].assContents ?? "", /Explainer title/);
+  assert.doesNotMatch(job.clips[0].args.join(" "), /-loop 1/);
+});
+
 test("render job builds one deterministic-plan clip per scene", () => {
   const job = buildRenderJob(snapshot, "preview.mp4", {}, "/tmp/job");
   assert.equal(job.clips.length, 1);

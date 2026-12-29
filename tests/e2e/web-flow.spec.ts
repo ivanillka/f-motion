@@ -2731,6 +2731,66 @@ test("the stage prints the export's PlayRes type inside the safe box at any widt
   await page.screenshot({ path: testInfo.outputPath("title-390.png") });
 });
 
+test("v2 title card previews without media and passes project check", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    try { localStorage.removeItem("fengine-create-flow-v2"); } catch { /* ignore */ }
+  });
+  await page.goto("/app/?flow=v2");
+  await page.getByRole("button", { name: "Email me a magic link" }).click();
+  await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
+  await page.getByRole("button", { name: "Create new video" }).click();
+  await expect(page.locator('[data-create-flow="v2"]')).toBeVisible();
+  await page.getByLabel("One line for this reel").fill("explainer card smoke");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("heading", { name: "Storyboard" })).toBeVisible({ timeout: 60_000 });
+  if (await page.getByRole("button", { name: "Pause preview" }).count()) {
+    await page.getByRole("button", { name: "Pause preview" }).click({ force: true });
+  }
+  const projectId = await page.evaluate(() => localStorage.getItem("fengine-project"));
+  expect(projectId).toBeTruthy();
+  await page.getByRole("button", { name: "Edit scene 1" }).click();
+  await page.locator("#v2-kind").selectOption("title");
+  await page.locator("#v2-card-heading").fill("Card heading e2e");
+  await expect(page.locator(".explainer-card-run.role-headline")).toContainText("Card heading e2e");
+  // ponytail: default preset is five picture scenes; quiet the rest so /check stays about the title card
+  await page.evaluate(async (id) => {
+    for (;;) {
+      const loaded = await fetch(`/api/projects/${id}`);
+      const { project } = await loaded.json();
+      const scene = project.scenes.find(
+        (entry: { kind?: string; media_id?: string; order: number }) =>
+          (!entry.kind || entry.kind === "picture") && !entry.media_id && entry.order !== 0
+      );
+      if (!scene) break;
+      const response = await fetch(`/api/projects/${id}/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          command_id: crypto.randomUUID(),
+          base_revision: project.revision,
+          client_timestamp: new Date().toISOString(),
+          kind: "update_scene",
+          payload: {
+            scene: {
+              ...scene,
+              kind: "title",
+              card_heading: "Other scene",
+              media_id: undefined
+            }
+          }
+        })
+      });
+      if (!response.ok) throw new Error(`scene patch failed: ${response.status}`);
+    }
+  }, projectId);
+  const check = await page.evaluate(async (id) => {
+    const response = await fetch(`/api/projects/${id}/check`);
+    return response.json() as Promise<{ errors: { code: string }[] }>;
+  }, projectId);
+  expect(check.errors).toEqual([]);
+});
+
 test("classic create keeps the media sources strip in the header", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);

@@ -238,6 +238,27 @@ test("gentle motion, whole picture fits, and quiet mark sizes stay in every cont
   assert.match(openapi, /motion: \{ type: string, enum: \[none, push, zoom, zoom_out\] \}/);
 });
 
+test("explainer card fields validate and legacy picture scenes stay valid", () => {
+  const scene = snapshotWithPrompt("remote island").scenes[0];
+  assert.equal(isProjectSnapshot({ ...snapshotWithPrompt("remote island") }), true);
+  assert.equal(isProjectSnapshot({
+    ...snapshotWithPrompt("remote island"),
+    scenes: [{
+      ...scene,
+      kind: "title",
+      card_heading: "Launch day"
+    }]
+  }), true);
+  assert.equal(isProjectSnapshot({
+    ...snapshotWithPrompt("remote island"),
+    scenes: [{ ...scene, kind: "title", card_body: "orphan body" }]
+  }), false);
+  assert.equal(isProjectSnapshot({
+    ...snapshotWithPrompt("remote island"),
+    scenes: [{ ...scene, kind: "picture", card_heading: "nope" }]
+  }), false);
+});
+
 test("storyboard lifecycle validation enforces scene count, IDs, order, and prompts", () => {
   const scene = snapshotWithPrompt("remote island").scenes[0];
   assert.equal(isStoryboardScenes([scene], true), true);
