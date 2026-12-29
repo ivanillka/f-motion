@@ -6,7 +6,9 @@ import {
   isReadyPictureMedia,
   pictureMediaForFill,
   reservedAudioMediaIds,
-  scenePictureReady
+  scenePictureReady,
+  sceneReadyForExport,
+  storyboardCardTile
 } from "../src/picture-media.ts";
 
 test("isPictureMediaType accepts images and videos only", () => {
@@ -59,4 +61,23 @@ test("scenePictureReady treats ready audio as empty", () => {
 test("attach refusal copy names the problem", () => {
   assert.match(ATTACH_NOT_PICTURE, /audio/i);
   assert.match(ATTACH_NOT_PICTURE, /picture/i);
+});
+
+test("storyboard card tile shows heading text, not a media placeholder", () => {
+  const tile = storyboardCardTile({ kind: "title", card_heading: "Ship cards" });
+  assert.equal(tile?.kindLabel, "Title");
+  assert.equal(tile?.line, "Ship cards");
+  assert.notEqual(tile?.line, "No media");
+});
+
+test("header export readiness matches cards and left_empty scenes", () => {
+  const media = {
+    pic: { id: "pic", state: "ready", detected: { type: "image/png" } }
+  };
+  const scenes = [
+    { order: 0, kind: "title", card_heading: "Hi" },
+    { order: 1, left_empty: true },
+    { order: 2, media_id: "pic" }
+  ];
+  assert.equal(scenes.every((scene) => sceneReadyForExport(scene, media)), true);
 });

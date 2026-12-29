@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isProjectSnapshot, type ProjectSnapshot } from "@f-engine/contracts";
+import { isProjectSnapshot, sceneNeedsMedia, type ProjectSnapshot } from "@f-engine/contracts";
 import { renderNotifyQueue } from "@f-engine/contracts/host-notify";
 import { renderProfilesForBrief, validateRenderProfile, type RenderProfile } from "@f-engine/reel-engine";
 import type { Pool, PoolClient } from "pg";
@@ -268,6 +268,7 @@ export class PostgresRenderRepository {
         throw new RenderInputIncompleteError("Add at least one scene with ready media before rendering.");
       }
       for (const scene of renderInput.scenes) {
+        if (!sceneNeedsMedia(scene) || scene.left_empty === true) continue;
         if (!scene.media_id) {
           throw new RenderInputIncompleteError("Every scene needs ready media before rendering.");
         }

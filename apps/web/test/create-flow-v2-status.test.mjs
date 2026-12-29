@@ -5,6 +5,10 @@ import {
   v2ExportDisabledHint,
   v2StoryboardStatus
 } from "../src/create-flow-v2-status.ts";
+import {
+  exportBlockingSceneOrders,
+  sceneReadyForExport
+} from "../src/picture-media.ts";
 
 describe("v2 empty reel feedback", () => {
   it("reports an empty storyboard honestly before any media exists", () => {
@@ -37,5 +41,26 @@ describe("v2 empty reel feedback", () => {
     assert.equal(sceneLeftEmptyForDisplay({}), false);
     assert.equal(sceneLeftEmptyForDisplay({ left_empty: false }), false);
     assert.equal(sceneLeftEmptyForDisplay({ left_empty: true, media_id: "media-1" }), false);
+  });
+
+  it("treats card scenes and left_empty picture scenes as export-ready", () => {
+    const readyPic = { id: "p1", state: "ready", detected: { type: "image/jpeg" } };
+    const media = { pic: readyPic };
+    assert.equal(sceneReadyForExport({ order: 0, kind: "title", card_heading: "Hi" }, media), true);
+    assert.equal(sceneReadyForExport({ order: 0, left_empty: true }, media), true);
+    assert.equal(sceneReadyForExport({ order: 0, media_id: "pic" }, media), true);
+    assert.equal(sceneReadyForExport({ order: 0 }, media), false);
+    assert.deepEqual(
+      exportBlockingSceneOrders([
+        { order: 0, kind: "bullets", bullet_items: ["One"] },
+        { order: 1, left_empty: true },
+        { order: 2, media_id: "pic" }
+      ], media),
+      []
+    );
+    assert.deepEqual(
+      exportBlockingSceneOrders([{ order: 0 }, { order: 1, media_id: "pic" }], media),
+      [1]
+    );
   });
 });

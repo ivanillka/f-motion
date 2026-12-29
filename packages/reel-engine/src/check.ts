@@ -259,6 +259,7 @@ function overlaps(
 
 function checkMedia(scene: Scene, facts: CheckFacts, errors: CheckIssue[]): void {
   if (!sceneNeedsMedia(scene)) return;
+  if (scene.left_empty === true) return;
   if (!scene.media_id) {
     errors.push(issue("media_missing", "This scene has no picture yet.", scene));
     return;
