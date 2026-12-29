@@ -412,14 +412,15 @@ test("render enqueue rejects empty, missing, foreign, and non-ready media", asyn
 });
 
 function storyboardScene(base, order, extra) {
-  const { media_id: _media, ...withoutMedia } = base;
+  const { media_id: _media, id: _id, ...withoutMedia } = base;
   const scene = {
     ...withoutMedia,
-    id: `scene-${order}`,
     order,
     caption: base.caption ?? "",
     visual_prompt: base.visual_prompt ?? "render fixture visual",
-    ...extra
+    ...extra,
+    id: extra.id ?? randomUUID(),
+    order
   };
   if (!("media_id" in extra)) delete scene.media_id;
   return scene;
