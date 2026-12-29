@@ -1,0 +1,1 @@
+[["wait", 800], ["shot", "shots/desktop.png"], ["key", " "], ["wait", 3200], ["shot", "shots/make-reel-mid.png"], ["wait", 4000], ["shot", "shots/make-reel-done.png"]]
