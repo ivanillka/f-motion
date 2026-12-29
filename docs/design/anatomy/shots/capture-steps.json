@@ -1,1 +1,9 @@
-[["wait", 800], ["shot", "shots/desktop.png"], ["key", " "], ["wait", 3200], ["shot", "shots/make-reel-mid.png"], ["wait", 4000], ["shot", "shots/make-reel-done.png"]]
+[
+  ["wait", 400],
+  ["shot", "shots/desktop.png", ".iso-figure", 1],
+  ["key", " ", ".iso-stage"],
+  ["wait", 3200],
+  ["shot", "shots/make-reel-mid.png", ".iso-figure", 1],
+  ["wait", 4000],
+  ["shot", "shots/make-reel-done.png", ".iso-figure", 1]
+]

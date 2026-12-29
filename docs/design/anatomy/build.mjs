@@ -170,8 +170,8 @@ function cameraGate() {
   out.push(
     `<g transform="${screen}" class="gate-screen" data-part="screen">
       <rect x="8" y="6" width="20" height="36" fill="var(--anatomy-lo)" opacity="0.35"/>
-      <line x1="8" y1="11.4" x2="28" y2="11.4" class="iso-line" data-tone="faint"/>
-      <line x1="8" y1="34.6" x2="28" y2="34.6" class="iso-line" data-tone="faint"/>
+      <line x1="8" y1="11.4" x2="28" y2="11.4" class="iso-line" data-tone="faint" data-free="both"/>
+      <line x1="8" y1="34.6" x2="28" y2="34.6" class="iso-line" data-tone="faint" data-free="both"/>
       <text x="18" y="22" text-anchor="middle" class="iso-face" data-tone="lo" font-size="2.8" data-part="caption-hint">${hint}</text>
     </g>`,
   );
@@ -463,7 +463,7 @@ const body = k.plateHtml({
     { mark: "flat", label: `Empty caption shows "${CAPTION_EMPTY_HINT}" only` },
   ],
   caption: `A bench machine whose crank feeds stills onto a five-slot storyboard rail, stamps captions through a die, previews a ${OUTPUT_ASPECT} frame with captions in the safe band (top ${Math.round(OVERLAY_SAFE_TOP_FRAC * 100)}%, bottom ${Math.round(OVERLAY_SAFE_BOTTOM_FRAC * 100)}% clear), plays a voice take inside scene one's ${PRESET_SCENE_MS / 1000}s beat, and prints the same ${OUTPUT_WIDTH}x${OUTPUT_HEIGHT} plan the FFmpeg worker renders with libass. Scenes can also be explainer cards (title, code, terminal, bullets, CTA) with no media.`,
-  body: `<div class="iso-stage" tabindex="0" role="button" aria-label="Reel works line: Space or Enter runs Make reel" data-live="" aria-live="polite">${svg}</div>`,
+  body: `<div class="iso-stage" tabindex="0" role="button" aria-label="Reel works line: Space or Enter runs Make reel">${svg}</div><span class="iso-live" data-live="" aria-live="polite" aria-atomic="true" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0"></span>`,
 });
 
 const outName = theme === "light" ? "fmotion-pipeline-light.html" : "fmotion-pipeline.html";
