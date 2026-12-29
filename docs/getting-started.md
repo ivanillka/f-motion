@@ -1,5 +1,10 @@
 # Self-host onboarding
 
+Design docs include an interactive isometric figure of the vertical reel pipeline
+([`docs/design/anatomy/fmotion-pipeline.html`](design/anatomy/fmotion-pipeline.html);
+rebuild with `node docs/design/anatomy/build.mjs`). It is not part of the shipped
+studio bundle.
+
 This guide creates an isolated F-Engine reference deployment using accounts
 and data stores you control. The repository contains no maintainer credentials,
 customer data, production domains, or shared hosted service.
