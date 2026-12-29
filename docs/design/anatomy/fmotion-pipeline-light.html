@@ -810,7 +810,7 @@ function zoomAtProgress(strength, progress) {
   return t.zoomStart + (t.zoomEnd - t.zoomStart) * ease;
 }
 function readoutLine(state) {
-  const { phase, sceneLit = 0, takeMs =  takeProgress = 0, strength = "gentle", zoom = 1, cardOut = false } = state;
+  const { phase, sceneLit = 0, takeMs = DEMO_TAKE_MS, takeProgress = 0, strength = "gentle", zoom = 1, cardOut = false } = state;
   const safeTop = Math.round(OUTPUT_HEIGHT * 0.15);
   const safeBottom = Math.round(OUTPUT_HEIGHT * 0.2);
   const beat = (PRESET_SCENE_MS / 1000).toFixed(1);
@@ -825,7 +825,6 @@ function readoutLine(state) {
   if (phase === "done" || cardOut) return "card " + OUTPUT_WIDTH + "x" + OUTPUT_HEIGHT + " · 30s reel · gentle 1.00-1.06";
   return OUTPUT_WIDTH + "x" + OUTPUT_HEIGHT + " · " + RENDER_FPS + " fps";
 }
-
 const P = {"origin":[310,189.5733483865329],"scale":1.1327914663234884,"azimuth":48,"elevation":30};
 const pusherStart = -148;
 const pusherEnd = -100;
@@ -855,7 +854,7 @@ function setSlots(n) {
 }
 
 function draw() {
-  const st = { phase, sceneLit, takeMs:  takeProgress, strength, zoom: zoomAtProgress(strength, takeProgress), cardOut: phase === "done" };
+  const st = { phase, sceneLit, takeMs: DEMO_TAKE_MS, takeProgress, strength, zoom: zoomAtProgress(strength, takeProgress), cardOut: phase === "done" };
   const text = readoutLine(st);
   if (readout.textContent !== text) readout.textContent = text;
   stage.setAttribute("aria-valuetext", text);

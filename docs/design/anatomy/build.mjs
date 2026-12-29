@@ -443,14 +443,7 @@ function readoutLine(state) {
 `;
 }
 
-const liveFixed = live
-  .replace(/import \{[^}]+\} from "\.\/model\.mjs";/, modelInline)
-  .replace(/readoutLine,/g, "")
-  .replace(/zoomAtProgress,/g, "")
-  .replace(/DEMO_TAKE_MS,/g, "")
-  .replace(/DEMO_SCENE1_BEAT_MS,/g, "")
-  .replace(/PRESET_SCENE_COUNT,/g, "")
-  .replace(/CAPTION_EMPTY_HINT } from "\.\/model\.mjs";/, "");
+const liveFixed = live.replace(/import \{[^}]+\} from "\.\/model\.mjs";\n?/, modelInline);
 
 const body = k.plateHtml({
   fig: "Fig 1",
