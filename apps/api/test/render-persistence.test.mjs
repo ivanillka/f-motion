@@ -412,8 +412,8 @@ test("render enqueue rejects empty, missing, foreign, and non-ready media", asyn
 });
 
 function storyboardScene(base, order, extra) {
-  const { media_id, ...withoutMedia } = base;
-  return {
+  const { media_id: _media, ...withoutMedia } = base;
+  const scene = {
     ...withoutMedia,
     id: `scene-${order}`,
     order,
@@ -421,6 +421,8 @@ function storyboardScene(base, order, extra) {
     visual_prompt: base.visual_prompt ?? "render fixture visual",
     ...extra
   };
+  if (!("media_id" in extra)) delete scene.media_id;
+  return scene;
 }
 
 test("render enqueue accepts card-only and left_empty picture scenes", async () => {
@@ -454,7 +456,7 @@ test("render enqueue accepts card-only and left_empty picture scenes", async () 
       { kind: "bullets", bullet_items: ["One", "Two"] },
       { kind: "cta", cta_line: "Start now" }
     ];
-    const cardScenes = cardKinds.map((fields, order) => storyboardScene(base, order, { ...fields, media_id: undefined }));
+    const cardScenes = cardKinds.map((fields, order) => storyboardScene(base, order, fields));
     const cardBoard = await projects.command("owner", {
       command_id: "replace-cards",
       project_id: cardsOnly.id,
@@ -490,7 +492,7 @@ test("render enqueue accepts card-only and left_empty picture scenes", async () 
       kind: "replace_storyboard",
       payload: {
         scenes: [
-          storyboardScene(mixedBase, 0, { left_empty: true, media_id: undefined }),
+          storyboardScene(mixedBase, 0, { left_empty: true }),
           storyboardScene(mixedBase, 1, { media_id: "mixed-ready" })
         ]
       }
