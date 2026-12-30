@@ -475,7 +475,8 @@ function spokenScene(
   order: number,
   caption: string,
   visual_prompt: string,
-  duration_ms: number
+  duration_ms: number,
+  extras: Pick<Scene, "left_empty"> = {}
 ): Scene {
   return {
     id,
@@ -488,8 +489,18 @@ function spokenScene(
     motion: "zoom",
     audio_level: 1,
     ducking: false,
-    ...(caption ? { overlay_look: "spoken" as const, overlay_place: "center" as const } : {})
+    ...(caption ? { overlay_look: "spoken" as const, overlay_place: "center" as const } : {}),
+    ...extras
   };
+}
+
+/** Closing CTA scenes past the owner's own-media slots render without a still. */
+function closingCtaLeftEmpty(
+  order: number,
+  ownMediaCount: number,
+  isClosingCtaScene: boolean
+): Pick<Scene, "left_empty"> {
+  return isClosingCtaScene && order >= ownMediaCount ? { left_empty: true } : {};
 }
 
 /** Deterministic host-neutral storyboard used by browser and trusted imports. */
@@ -544,17 +555,29 @@ export function buildStoryboardDraft(
       order,
       source.wordsOnScreen === "none" ? "" : (captions[order] ?? ""),
       visual_prompt,
-      durations[order] ?? MIN_SCENE_MS
+      durations[order] ?? MIN_SCENE_MS,
+      closingCtaLeftEmpty(order, ownMediaCount, appendCta && order === sceneCount - 1)
     ));
   }
   const items = checklistLines(brief);
   if (items.length >= 2) {
+    const ownMediaCount = Math.max(0, Math.min(
+      MAX_STORYBOARD_SCENES,
+      Math.floor(source.ownMediaCount ?? 0)
+    ));
     const lines = (cta ? [...items, cta] : items).slice(0, 8);
     if (cta) lines[lines.length - 1] = cta;
     return lines.map((caption, order) => {
       const closing = Boolean(cta) && order === lines.length - 1;
       const visual = (closing ? `${items[0]} closing wide` : caption).slice(0, 240).trim();
-      return spokenScene(makeId(), order, caption, visual || "Closing question", shotMsForLine(caption));
+      return spokenScene(
+        makeId(),
+        order,
+        caption,
+        visual || "Closing question",
+        shotMsForLine(caption),
+        closingCtaLeftEmpty(order, ownMediaCount, closing)
+      );
     });
   }
   const narrative = unwrapHostCopy(source.caption ?? "", brief)
@@ -605,6 +628,7 @@ export function buildStoryboardDraft(
   // word split turned "make a short reel about my summer trip" into request
   // fragments ("make a", "short reel"), not copy anyone wants on screen.
   const plainCaptions = fillCaptions(brief, source, visualPrompts.length, cta);
+  const closingCtaSceneIndex = cta ? plainCaptions.length - 1 : -1;
   const photoNotes = (source.photoNotes ?? [])
     // One note per photo: an empty slot keeps the following notes on their own
     // picture instead of sliding up to a photo they do not describe.
@@ -627,7 +651,8 @@ export function buildStoryboardDraft(
     order,
     captionAt(order),
     visual_prompt,
-    durations[order] ?? 500
+    durations[order] ?? 500,
+    closingCtaLeftEmpty(order, ownMediaCount, order === closingCtaSceneIndex)
   ));
 }
 
@@ -782,7 +807,8 @@ export function fillEmptyScenes(
     const pick = assignments.get(index);
     if (!pick) return scene;
     filled.push({ scene_id: scene.id, media_id: pick.media.media_id, source: pick.source });
-    return { ...scene, media_id: pick.media.media_id };
+    const { left_empty: _leftEmpty, ...withoutLeftEmpty } = scene;
+    return { ...withoutLeftEmpty, media_id: pick.media.media_id };
   });
 
   return {
