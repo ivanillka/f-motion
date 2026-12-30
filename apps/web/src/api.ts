@@ -127,6 +127,13 @@ export interface Voiceover {
   spoken_key?: string;
 }
 
+export interface SpokenVoiceStatus {
+  attached: boolean;
+  ready: boolean;
+  lines: number;
+  reason?: string;
+}
+
 export interface ProjectSnapshot {
   id: string;
   revision: number;
@@ -1079,7 +1086,9 @@ export class ApiClient {
   }
 
   getProject(projectId: string) {
-    return this.request<{ project: ProjectSnapshot; concepts?: Concept[] }>(`/api/projects/${projectId}`);
+    return this.request<{ project: ProjectSnapshot; concepts?: Concept[]; voice_status?: SpokenVoiceStatus }>(
+      `/api/projects/${projectId}`
+    );
   }
 
   /** Hard-deletes one owned project (DB cascade + best-effort object storage). */

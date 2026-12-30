@@ -3,7 +3,10 @@ import { describe, it } from "node:test";
 import {
   sceneLeftEmptyForDisplay,
   v2ExportDisabledHint,
-  v2StoryboardStatus
+  v2ExportHint,
+  v2StoryboardStatus,
+  v2VoiceNotReadyMessage,
+  v2VoiceStatusHint
 } from "../src/create-flow-v2-status.ts";
 import {
   exportBlockingSceneOrders,
@@ -27,6 +30,21 @@ describe("v2 empty reel feedback", () => {
       "Storyboard ready. 2 scenes still need media. Fill them with a one-tap action, or leave them empty."
     );
     assert.equal(v2StoryboardStatus(3, 3), "Preview ready. Every scene has media.");
+  });
+
+  it("describes voice preparing and failed narration for export and status", () => {
+    assert.equal(v2VoiceStatusHint({ ready: true, lines: 1 }), undefined);
+    assert.equal(v2VoiceStatusHint({ ready: false, reason: "preparing" }), "Voice is being prepared.");
+    assert.equal(
+      v2VoiceStatusHint({ ready: false, reason: "unsafe_output" }),
+      "Narration is not ready (unsafe_output)."
+    );
+    assert.match(v2ExportHint([2], { ready: false, reason: "preparing" }), /^Scene 2/);
+    assert.equal(v2ExportHint([], { ready: false, reason: "preparing" }), "Voice is being prepared.");
+    assert.equal(
+      v2VoiceNotReadyMessage({ ready: false, reason: "credential" }),
+      "Narration is not ready (credential)."
+    );
   });
 
   it("explains why Export stays off until each scene has media or a choice", () => {

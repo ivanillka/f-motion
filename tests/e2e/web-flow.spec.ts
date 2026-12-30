@@ -366,6 +366,7 @@ async function signIn(page: import("@playwright/test").Page) {
   // second-flow case signs in without this classic preference.
   await page.addInitScript(() => {
     try { localStorage.setItem("fengine-create-flow-v2", "0"); } catch { /* ignore */ }
+    try { localStorage.setItem("fengine-e2e-disable-spoken-autoprep", "1"); } catch { /* ignore */ }
   });
   await page.goto("/studio");
   await page.getByRole("button", { name: "Email me a magic link" }).click();
@@ -376,6 +377,7 @@ async function signIn(page: import("@playwright/test").Page) {
 async function signInDefaultCreate(page: import("@playwright/test").Page) {
   await page.addInitScript(() => {
     try { localStorage.removeItem("fengine-create-flow-v2"); } catch { /* ignore */ }
+    try { localStorage.setItem("fengine-e2e-disable-spoken-autoprep", "1"); } catch { /* ignore */ }
   });
   await page.goto("/studio");
   await page.getByRole("button", { name: "Email me a magic link" }).click();

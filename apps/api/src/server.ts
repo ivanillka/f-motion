@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildStoryboardDraft, checkProject, conceptsFor, cuesForScene, outputFrames, sceneUsesStock, spokenWordsForCues } from "@f-engine/reel-engine";
+import { buildStoryboardDraft, checkProject, conceptsFor, cuesForScene, outputFrames, sceneUsesStock, spokenMixKey, spokenNarrationReady, spokenWordsForCues } from "@f-engine/reel-engine";
 import { speakKokoroLine, FalImageError, FalProviderError } from "@f-engine/fal-host";
 import type { CommandEnvelope, ProjectSnapshot, Voiceover } from "@f-engine/contracts";
 import type { SpokenSceneTiming } from "@f-engine/reel-engine";
@@ -574,6 +574,7 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
    * each other into the same revision.
    */
   const inflightNarration = new Map<string, Promise<{ project: ProjectSnapshot; generated: number }>>();
+  const lastNarrationFailure = new Map<string, SpokenVoiceReason>();
 
   /**
    * Speaks the missing Spoken lines and stores the mix. A save that loses a
@@ -591,7 +592,7 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
     const run = (async () => {
       try {
         const synthesize = await narrationSynthesizer(ownerId);
-        return await ensureSpokenVoiceover(
+        const result = await ensureSpokenVoiceover(
           ownerId,
           project,
           audio,
@@ -599,6 +600,8 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
             saveSpokenNarration(ownerId, base, voiceover, spokenAudio, sceneTiming),
           synthesize
         );
+        if (spokenNarrationReady(result.project)) lastNarrationFailure.delete(key);
+        return result;
       } catch (error) {
         if (!(error instanceof ConflictError)) throw error;
         const latest = await projects.get(ownerId, project.id);
@@ -617,6 +620,17 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
   function narrationStatus(project: ProjectSnapshot): SpokenVoiceStatus {
     const status = spokenVoiceStatus(project);
     if (status.attached || status.ready) return status;
+    return spokenVoiceStatus(project, "preparing");
+  }
+
+  /** Voice state for studio reads and render gates without calling FAL. */
+  function studioVoiceStatus(ownerId: string, project: ProjectSnapshot): SpokenVoiceStatus {
+    const status = spokenVoiceStatus(project);
+    if (status.ready || !spokenMixKey(project.scenes)) return status;
+    const key = `${ownerId}:${project.id}`;
+    if (inflightNarration.has(key)) return spokenVoiceStatus(project, "preparing");
+    const failed = lastNarrationFailure.get(key);
+    if (failed) return spokenVoiceStatus(project, failed);
     return spokenVoiceStatus(project, "preparing");
   }
 
@@ -653,6 +667,8 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
   /** The voice is a status, not a 500: log it and let the read answer. */
   function reportNarrationFailure(ownerId: string, project: ProjectSnapshot, error: unknown): void {
     const reason = spokenVoiceReasonFromError(error) ?? "unknown";
+    const wire = spokenVoiceReasonFromError(error);
+    if (wire) lastNarrationFailure.set(`${ownerId}:${project.id}`, wire);
     console.error(
       "spoken narration unavailable",
       project.id,
@@ -1807,7 +1823,11 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       const ownerId = String(response.locals.ownerId);
       const project = await projects.get(ownerId, request.params.projectId);
       if (!project) return response.status(404).json({ type: "not_found", message: "not found" });
-      const body: { project: typeof project; concepts?: ReturnType<typeof conceptsFor> } = { project };
+      const body: {
+        project: typeof project;
+        concepts?: ReturnType<typeof conceptsFor>;
+        voice_status: SpokenVoiceStatus;
+      } = { project, voice_status: studioVoiceStatus(ownerId, project) };
       if (project.scenes.length === 0) body.concepts = conceptsFor(project.brief);
       response.json(body);
     } catch (error) {
@@ -2680,6 +2700,14 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       }
       const project = await projects.get(ownerId, request.params.projectId);
       if (!project) return response.status(404).json({ type: "not_found", message: "not found" });
+      if (spokenMixKey(project.scenes) && !spokenNarrationReady(project)) {
+        const voice_status = studioVoiceStatus(ownerId, project);
+        return response.status(422).json({
+          type: "voice_not_ready",
+          message: "Narration is not ready for this cut. Wait for voice_status.ready, or remove the voice.",
+          voice_status
+        });
+      }
       const frameCount = outputFrames(project.brief.frame).length;
       if (options.hostUsage) {
         const usage = await options.hostUsage.status(ownerId);

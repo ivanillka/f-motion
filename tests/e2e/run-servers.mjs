@@ -1,12 +1,16 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FalCredentialMissingError } from "../../apps/api/dist/fal-credentials.js";
 import { ProjectService } from "../../apps/api/dist/domain.js";
 import { createTestApp } from "../../apps/api/dist/server.js";
+import { encodeWav, synthesizeSpeech } from "../../apps/api/dist/speech-wav.js";
 
 const videoFixture = fileURLToPath(new URL("../../apps/worker/test/fixtures/scene_one.mp4", import.meta.url));
 const imageFixture = fileURLToPath(new URL("../../apps/worker/test/fixtures/still.jpg", import.meta.url));
+const spokenFixtureRoot = fileURLToPath(new URL("../../apps/worker/test/fixtures/", import.meta.url));
 const worker = spawn(process.execPath, ["tests/e2e/worker-server.mjs"], { stdio: "inherit" });
 const projects = new ProjectService();
 const completed = new Map();
@@ -32,6 +36,18 @@ const renders = {
         throw new Error(`unsupported test fixture type ${asset.declaredType}`);
       }
     }
+    const voiceId = project.brief.voiceover?.media_id;
+    if (voiceId && !mediaInputs[voiceId]) {
+      const bytes = spokenWavBytes.get(voiceId) ?? encodeWav(synthesizeSpeech("e2e voice"));
+      const voicePath = spokenWavPaths.get(voiceId)
+        ?? join(spokenFixtureRoot, `e2e-spoken-${voiceId}.wav`);
+      if (!spokenWavPaths.has(voiceId)) {
+        await writeFile(voicePath, bytes);
+        spokenWavPaths.set(voiceId, voicePath);
+        spokenWavBytes.set(voiceId, bytes);
+      }
+      mediaInputs[voiceId] = { path: voicePath, type: "audio/wav" };
+    }
     const jobId = randomUUID();
     const renderProfile = kind === "final" ? { width: 1080, height: 1920 } : { width: 540, height: 960, watermark: "Reference preview" };
     events.set(jobId, true);
@@ -40,7 +56,10 @@ const renders = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jobId, projectId, revision: project.revision, kind, renderProfile, snapshot: project, mediaInputs })
     });
-    if (!response.ok) throw new Error("test worker unavailable");
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(`test worker unavailable: ${response.status} ${detail}`);
+    }
     completed.set(jobId, { jobId, objectKey: jobId, kind, metadata: { ...renderProfile, duration_ms: project.scenes.reduce((sum, scene) => sum + scene.duration_ms, 0) }, stale: false });
     return { jobId, ownerId, projectId, revision: project.revision, kind, renderProfile, state: "complete" };
   },
@@ -59,6 +78,32 @@ const renders = {
     return completed.get(jobId);
   }
 };
+const spokenWavBytes = new Map();
+const spokenWavPaths = new Map();
+const spokenAudio = {
+  async putWav(ownerId, projectId, bytes) {
+    const id = randomUUID();
+    spokenWavBytes.set(id, bytes);
+    const fixturePath = join(spokenFixtureRoot, `e2e-spoken-${id}.wav`);
+    await writeFile(fixturePath, bytes);
+    spokenWavPaths.set(id, fixturePath);
+    await mediaRepository.insert({
+      id,
+      ownerId,
+      projectId,
+      state: "ready",
+      declaredType: "audio/wav",
+      maxBytes: bytes.byteLength,
+      sealedObjectKey: `projects/${projectId}/media-sealed/${id}`,
+      detected: { type: "audio/wav", bytes: bytes.byteLength }
+    });
+    return id;
+  },
+  async readWav(_ownerId, _projectId, mediaId) {
+    return spokenWavBytes.get(mediaId);
+  }
+};
+const spokenSynthesizer = async (request) => encodeWav(synthesizeSpeech(request.text));
 const mediaRepository = {
   async insert(asset) {
     mediaAssets.set(asset.id, structuredClone(asset));
@@ -351,6 +396,8 @@ const api = createTestApp({
   projects,
   renders,
   media,
+  spokenAudio,
+  spokenSynthesizer,
   pexelsCredentials,
   falCredentials,
   falGeneration

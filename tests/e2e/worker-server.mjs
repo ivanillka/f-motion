@@ -32,13 +32,8 @@ async function validatedJob(body) {
   if (!(["preview", "final"].includes(job.kind))) throw new Error("invalid render kind");
   job.renderProfile = validateRenderProfile(job.renderProfile);
   const mediaInputs = {};
-  for (const scene of job.snapshot.scenes) {
-    if (!scene.media_id) continue;
-    const descriptor = job.mediaInputs[scene.media_id];
-    if (!descriptor || typeof descriptor.path !== "string"
-      || !["video/mp4", "image/jpeg", "image/png", "image/webp"].includes(descriptor.type)) {
-      throw new Error(`missing media input for scene ${scene.id}`);
-    }
+  const bindInput = async (id, descriptor) => {
+    if (!descriptor || typeof descriptor.path !== "string") return undefined;
     const path = await realpath(descriptor.path);
     const insideFixture = fixtureDirectories.some((root) => {
       const fixtureRelative = relative(root, path);
@@ -47,11 +42,26 @@ async function validatedJob(body) {
     if (!insideFixture) {
       throw new Error("media input escaped fixture directory");
     }
-    mediaInputs[scene.media_id] = {
+    return {
       path,
       type: descriptor.type,
       ...(typeof descriptor.hasAudio === "boolean" ? { hasAudio: descriptor.hasAudio } : {})
     };
+  };
+  for (const scene of job.snapshot.scenes) {
+    if (!scene.media_id) continue;
+    const descriptor = job.mediaInputs[scene.media_id];
+    if (!descriptor || typeof descriptor.path !== "string"
+      || !["video/mp4", "image/jpeg", "image/png", "image/webp"].includes(descriptor.type)) {
+      throw new Error(`missing media input for scene ${scene.id}`);
+    }
+    mediaInputs[scene.media_id] = await bindInput(scene.media_id, descriptor);
+  }
+  for (const [id, descriptor] of Object.entries(job.mediaInputs)) {
+    if (mediaInputs[id]) continue;
+    if (!descriptor || descriptor.type !== "audio/wav") continue;
+    const bound = await bindInput(id, descriptor);
+    if (bound) mediaInputs[id] = bound;
   }
   return { ...job, mediaInputs };
 }

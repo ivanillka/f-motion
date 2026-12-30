@@ -82,6 +82,7 @@ import {
   type Soundtrack,
   type MediaGlanceHints,
   type VideoArchitecture,
+  type SpokenVoiceStatus,
   type Voiceover
 } from "./api";
 import { captionPhotoLocally, CAPTION_MAX_PHOTOS, glanceLocalMedia, type CaptionedPhoto } from "./local-media";
@@ -171,8 +172,9 @@ import {
 } from "./create-flow-v2-ui";
 import {
   sceneLeftEmptyForDisplay,
-  v2ExportDisabledHint,
-  v2StoryboardStatus
+  v2ExportHint,
+  v2StoryboardStatusLine,
+  v2VoiceNotReadyMessage
 } from "./create-flow-v2-status";
 import {
   VOICE_RECORD_UNSUPPORTED_MESSAGE,
@@ -461,6 +463,7 @@ export function App() {
   briefDraftRef.current = draft;
   briefAskedRef.current = briefAsked;
   const [project, setProject] = useState<ProjectSnapshot>();
+  const [voiceStatus, setVoiceStatus] = useState<SpokenVoiceStatus | undefined>();
   // Saves need the newest revision before React re-renders, and a late response
   // must not roll the project back.
   const projectRef = useRef<ProjectSnapshot | undefined>(undefined);
@@ -1534,9 +1537,10 @@ export function App() {
     // V2: own files only, empty scenes get one-tap actions (no auto stock fill).
     if (createFlowV2) {
       const latest = projectRef.current ?? current;
-      setStatus(v2StoryboardStatus(
+      setStatus(v2StoryboardStatusLine(
         latest.scenes.length,
-        latest.scenes.filter((scene) => Boolean(scene.media_id)).length
+        latest.scenes.filter((scene) => Boolean(scene.media_id)).length,
+        voiceStatus
       ));
       afterCreateFlowV2Storyboard(latest);
       return;
@@ -1663,9 +1667,10 @@ export function App() {
     // V2 leaves empty scenes for one-tap actions; own files already attached above.
     if (createFlowV2) {
       const latest = projectRef.current ?? current;
-      setStatus(v2StoryboardStatus(
+      setStatus(v2StoryboardStatusLine(
         latest.scenes.length,
-        latest.scenes.filter((scene) => Boolean(scene.media_id)).length
+        latest.scenes.filter((scene) => Boolean(scene.media_id)).length,
+        voiceStatus
       ));
       afterCreateFlowV2Storyboard(latest);
       return;
@@ -1833,6 +1838,7 @@ export function App() {
     setStatus("Opening draft…");
     try {
       const found = await api.getProject(projectId);
+      setVoiceStatus(found.voice_status);
       const opened = await maybeAttachSpokenVoice(found.project);
       if (transition !== mediaTransition.current) return false;
       setProject(opened);
@@ -1864,7 +1870,17 @@ export function App() {
       }
       if (transition !== mediaTransition.current) return false;
       setStep("editor");
-      if (spokenNarrationReady(opened)) {
+      if (createFlowV2) {
+        const mediaCount = opened.scenes.filter((scene) => Boolean(scene.media_id)).length;
+        const line = v2StoryboardStatusLine(opened.scenes.length, mediaCount, found.voice_status);
+        if (hydrationFailed && spokenNarrationReady(opened)) {
+          setStatus("Draft media details could not be loaded.");
+        } else if (line) {
+          setStatus(line);
+        } else if (hydrationFailed) {
+          setStatus("Draft media details could not be loaded.");
+        }
+      } else if (spokenNarrationReady(opened)) {
         setStatus(hydrationFailed ? "Draft media details could not be loaded." : "");
       } else if (hydrationFailed) {
         setStatus("Draft media details could not be loaded.");
@@ -2112,10 +2128,15 @@ export function App() {
     if (spokenNarrationReady(snapshot)) return snapshot;
     setStatus("Preparing spoken voice…");
     try {
-      const body = await api.request<{ project: ProjectSnapshot; generated: number }>(
+      const body = await api.request<{
+        project: ProjectSnapshot;
+        generated: number;
+        voice_status?: SpokenVoiceStatus;
+      }>(
         `/api/projects/${snapshot.id}/spoken-narration`,
         { method: "POST" }
       );
+      if (body.voice_status) setVoiceStatus(body.voice_status);
       return body.project;
     } catch (error) {
       setStatus(spokenVoiceFailure(error));
@@ -2125,6 +2146,10 @@ export function App() {
 
   /** v2 Send keeps narration off unless the owner opted in on the brief screen. */
   async function maybeAttachSpokenVoice(snapshot: ProjectSnapshot): Promise<ProjectSnapshot> {
+    if (typeof localStorage !== "undefined"
+      && localStorage.getItem("fengine-e2e-disable-spoken-autoprep") === "1") {
+      return snapshot;
+    }
     if (createFlowV2 && !v2NarrationOn) return snapshot;
     return attachSpokenVoice(snapshot);
   }
@@ -3384,10 +3409,46 @@ export function App() {
     setDownloadUrl("");
     setFrameDownloads({});
     setProgress({ phase: "queued", percent: 0 });
-    const job = await api.request<{ job_id: string; frames?: Array<{ frame: "reel" | "desktop"; job_id: string }> }>(`/api/projects/${project.id}/render`, {
-      method: "POST",
-      body: JSON.stringify({ kind })
-    });
+    let snapshot = project;
+    if (spokenMixKey(snapshot.scenes) && !spokenNarrationReady(snapshot)) {
+      snapshot = await attachSpokenVoice(snapshot);
+      applyProject(snapshot);
+      try {
+        const refreshed = await api.getProject(snapshot.id);
+        if (refreshed.voice_status) setVoiceStatus(refreshed.voice_status);
+        snapshot = refreshed.project;
+        applyProject(snapshot);
+      } catch {
+        // attachSpokenVoice already left an honest status line.
+      }
+    }
+    let job: { job_id: string; frames?: Array<{ frame: "reel" | "desktop"; job_id: string }> };
+    try {
+      job = await api.request(`/api/projects/${snapshot.id}/render`, {
+        method: "POST",
+        body: JSON.stringify({ kind })
+      });
+    } catch (error) {
+      if (error instanceof ApiResponseError && error.type === "voice_not_ready") {
+        const status = error.body.voice_status as SpokenVoiceStatus | undefined;
+        if (status) setVoiceStatus(status);
+        setStatus(v2VoiceNotReadyMessage(status));
+        setProgress({ phase: "failed", percent: 0 });
+        try {
+          const refreshed = await api.getProject(project.id);
+          applyProject(refreshed.project);
+          if (refreshed.voice_status) setVoiceStatus(refreshed.voice_status);
+        } catch {
+          // The message above still matches the render response.
+        }
+        return;
+      }
+      setProgress({ phase: "failed", percent: 0 });
+      setStatus(error instanceof ApiResponseError
+        ? String(error.body.message ?? "Render could not start.")
+        : "Render could not start.");
+      return;
+    }
     const fallback = { frame: "reel" as const, job_id: job.job_id };
     const frames = job.frames?.length ? job.frames : [fallback];
     const primaryJob = frames[0] ?? fallback;
@@ -4185,7 +4246,7 @@ export function App() {
   const v2ExportBlockingOrders = project
     ? exportBlockingSceneOrders(project.scenes, sceneMedia, sceneEmptyReasonFor)
     : [];
-  const v2ExportHint = v2ExportDisabledHint(v2ExportBlockingOrders);
+  const v2ExportHintText = v2ExportHint(v2ExportBlockingOrders, voiceStatus);
   useEffect(() => {
     if (!candidates.length && !civitaiCandidates.length) return;
     candidatesRef.current?.scrollIntoView?.({ block: "nearest" });
@@ -4550,6 +4611,10 @@ export function App() {
   }, [livePlaying, voiceoverUrl, voiceover?.level, voiceover?.offset_ms, bedSeek]);
   useEffect(() => {
     if (step !== "editor" || !project) return;
+    if (typeof localStorage !== "undefined"
+      && localStorage.getItem("fengine-e2e-disable-spoken-autoprep") === "1") {
+      return;
+    }
     if (createFlowV2 && !v2NarrationOn) return;
     const voice = project.brief.voiceover;
     if (!spokenScriptKey || !voice?.spoken_key || voice.spoken_key === spokenScriptKey) return;
@@ -5841,7 +5906,7 @@ export function App() {
                 if (voiceover && !busy) void saveVoiceover(null);
               }}
               enabled={v2ExportBlockingOrders.length === 0}
-              disabledReason={v2ExportHint}
+              disabledReason={v2ExportHintText}
               busy={busy}
               onExport={() => void requestRender("final")}
             />

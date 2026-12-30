@@ -473,7 +473,7 @@ export function CreateFlowV2Export(props: {
         Voice on
       </label>
       <p className="crop-hint">what you see is what renders</p>
-      {!props.enabled && props.disabledReason
+      {props.disabledReason
         ? <p className="crop-hint" role="status">{props.disabledReason}</p>
         : null}
       <button type="button" disabled={!props.enabled || props.busy} onClick={props.onExport}>Export</button>

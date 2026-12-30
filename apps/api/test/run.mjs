@@ -26,3 +26,4 @@ if (process.env.RUN_PROJECT_INTEGRATION === "1") await import("./usage-report.te
 if (process.env.RUN_RENDER_INTEGRATION === "1") await import("./render-persistence.test.mjs");
 await import("./media-integration.test.mjs");
 await import("./spoken-narration.test.mjs");
+await import("./render-voice-gate.test.mjs");

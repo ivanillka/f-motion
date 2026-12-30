@@ -6,6 +6,10 @@ studio under **Settings → What’s new**. Product version lives in root
 
 ## [Unreleased]
 
+### Studio
+
+- Render refuses narrated cuts until spoken voice is ready: `POST /api/projects/{id}/render` answers `422` with `voice_not_ready` and spends no render unit when Spoken lines are not mixed yet, studio project reads expose `voice_status`, the create flow shows preparing or failed narration on the storyboard line and in Export, and partner import docs say to poll until `voice_status.ready` before rendering. Ship together with Pages, the API, and the VPS in one release.
+
 ### Integrations
 
 - Partner import rejects unknown `architecture` enum values with HTTP `422` and a validation message that names the field and allowed values; absent fields still use defaults. Ship together with Pages, the API, and the VPS in one release.
