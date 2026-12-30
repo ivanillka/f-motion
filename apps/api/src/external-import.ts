@@ -5,7 +5,7 @@ import {
   type StoryboardSource,
   type VideoArchitecture
 } from "@f-engine/reel-engine";
-import type { ProjectSnapshot } from "@f-engine/contracts";
+import { ValidationError, type ProjectSnapshot } from "@f-engine/contracts";
 
 export interface ExternalImportConfig {
   token: string;
@@ -20,6 +20,17 @@ function partnerFinalRenderFromEnv(env: Record<string, string | undefined>): boo
   return value === "1" || value === "true";
 }
 
+export type ExternalImportSoundtrackSkipReason =
+  | "invalid_url"
+  | "origin_not_allowed"
+  | "unsupported_type"
+  | "download_failed";
+
+export interface ExternalImportSoundtrackReport {
+  imported: boolean;
+  reason?: ExternalImportSoundtrackSkipReason;
+}
+
 export interface ExternalDraft {
   externalId: string;
   brief: ProjectSnapshot["brief"];
@@ -28,6 +39,11 @@ export interface ExternalDraft {
   mediaUrls: string[];
   mediaRequested: number;
   notifyUrl?: string;
+  soundtrackRequested: boolean;
+  soundtrackUrl?: string;
+  soundtrackBpm: number;
+  soundtrackOffsetMs: number;
+  soundtrackLevel: number;
 }
 
 export interface ExternalImportMediaSkip {
@@ -89,8 +105,42 @@ function field(body: Record<string, unknown>, snake: string, camel: string): unk
   return body[snake] !== undefined ? body[snake] : body[camel];
 }
 
-function enumValue<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
-  return typeof value === "string" && allowed.includes(value as T) ? value as T : fallback;
+function architectureEnum<T extends string>(
+  body: Record<string, unknown>,
+  name: string,
+  snake: string,
+  camel: string,
+  allowed: readonly T[],
+  fallback: T
+): T {
+  const raw = field(body, snake, camel);
+  if (raw === undefined || raw === null) return fallback;
+  if (typeof raw !== "string") {
+    throw new ValidationError(
+      `architecture.${name} invalid: ${JSON.stringify(raw)} (allowed: ${allowed.join(", ")})`
+    );
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  if (!(allowed as readonly string[]).includes(trimmed)) {
+    throw new ValidationError(`architecture.${name} invalid: "${trimmed}" (allowed: ${allowed.join(", ")})`);
+  }
+  return trimmed as T;
+}
+
+function soundtrackRequested(body: Record<string, unknown>): boolean {
+  return "soundtrack_url" in body || "soundtrackUrl" in body;
+}
+
+function boundedSoundtrackNumber(
+  value: unknown,
+  minimum: number,
+  maximum: number,
+  fallback: number
+): number {
+  const numeric = typeof value === "string" ? Number(value.trim()) : typeof value === "number" ? value : Number.NaN;
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.min(maximum, Math.max(minimum, numeric));
 }
 
 function durationSeconds(value: unknown): 15 | 30 | 45 {
@@ -251,31 +301,56 @@ export function parseExternalDraft(value: unknown): ExternalDraft {
   const beatList = parseBeats(field(body, "beats", "beats"))
     ?? parseLinesAsBeats(field(body, "lines", "lines"));
   const parsedMediaUrls = mediaUrlsWithBeatOrder(beatList, mediaUrls(mediaField));
+  const mediaDefault = parsedMediaUrls.length ? "own" as const : "stock" as const;
   const architecture: VideoArchitecture = {
-    goal: enumValue(architectureBody.goal, ["story", "explain", "promote", "educate"], "promote"),
-    audience: enumValue(architectureBody.audience, ["general", "social", "customers", "internal"], "social"),
-    structure: enumValue(architectureBody.structure, ["story_arc", "mystery", "problem_solution", "chronological"], "story_arc"),
-    tone: enumValue(architectureBody.tone, ["cinematic", "documentary", "energetic", "calm"], "cinematic"),
-    pace: enumValue(architectureBody.pace, ["slow", "balanced", "fast"], "balanced"),
+    goal: architectureEnum(architectureBody, "goal", "goal", "goal", ["story", "explain", "promote", "educate"], "promote"),
+    audience: architectureEnum(
+      architectureBody,
+      "audience",
+      "audience",
+      "audience",
+      ["general", "social", "customers", "internal"],
+      "social"
+    ),
+    structure: architectureEnum(
+      architectureBody,
+      "structure",
+      "structure",
+      "structure",
+      ["story_arc", "mystery", "problem_solution", "chronological"],
+      "story_arc"
+    ),
+    tone: architectureEnum(
+      architectureBody,
+      "tone",
+      "tone",
+      "tone",
+      ["cinematic", "documentary", "energetic", "calm"],
+      "cinematic"
+    ),
+    pace: architectureEnum(architectureBody, "pace", "pace", "pace", ["slow", "balanced", "fast"], "balanced"),
     durationSeconds: durationSeconds(
       field(architectureBody, "duration_seconds", "durationSeconds")
         ?? field(body, "duration_seconds", "durationSeconds")
         ?? defaultVideoArchitecture.durationSeconds
     ),
     // Host-supplied gallery/influencer media implies own footage unless overridden.
-    media: enumValue(
-      architectureBody.media,
-      ["stock", "own", "mixed"],
-      parsedMediaUrls.length ? "own" : "stock"
-    ),
-    delivery: enumValue(
-      architectureBody.delivery,
+    media: architectureEnum(architectureBody, "media", "media", "media", ["stock", "own", "mixed"], mediaDefault),
+    delivery: architectureEnum(
+      architectureBody,
+      "delivery",
+      "delivery",
+      "delivery",
       ["reel", "story", "youtube"] as const,
       "reel"
     )
   };
   const audience = optionalText(body.audience, 80) ?? "Social audience";
   const notifyUrl = optionalText(field(body, "notify_url", "notifyUrl"), 2_048);
+  const requestedSoundtrack = soundtrackRequested(body);
+  const soundtrackRaw = requestedSoundtrack ? field(body, "soundtrack_url", "soundtrackUrl") : undefined;
+  const soundtrackText = typeof soundtrackRaw === "string" ? soundtrackRaw : undefined;
+  const soundtrackHref = soundtrackText ? normalizedMediaHref(soundtrackText) : undefined;
   return {
     externalId,
     brief: { purpose, audience, tone: `${architecture.tone}, ${architecture.pace}`, frame: "reel" },
@@ -288,6 +363,11 @@ export function parseExternalDraft(value: unknown): ExternalDraft {
     },
     mediaUrls: parsedMediaUrls,
     mediaRequested,
+    soundtrackRequested: requestedSoundtrack,
+    ...(requestedSoundtrack && soundtrackHref ? { soundtrackUrl: soundtrackHref } : {}),
+    soundtrackBpm: boundedSoundtrackNumber(field(body, "soundtrack_bpm", "soundtrackBpm"), 60, 200, 120),
+    soundtrackOffsetMs: boundedSoundtrackNumber(field(body, "soundtrack_offset_ms", "soundtrackOffsetMs"), 0, 600_000, 0),
+    soundtrackLevel: boundedSoundtrackNumber(field(body, "soundtrack_level", "soundtrackLevel"), 0, 1, 0.8),
     ...(notifyUrl ? { notifyUrl } : {})
   };
 }

@@ -12,6 +12,7 @@ import {
 } from "../dist/external-import.js";
 import { RenderInputIncompleteError } from "../dist/render-repository.js";
 import { createTestApp } from "../dist/server.js";
+import { ValidationError } from "@f-engine/contracts";
 import { FalImageError } from "@f-engine/fal-host";
 import { SPOKEN_VOICE } from "@f-engine/reel-engine";
 import { encodeWav, synthesizeSpeech, wavPcm } from "../dist/speech-wav.js";
@@ -138,7 +139,7 @@ test("external drafts validate structured architecture and preserve distinct vis
   assert.equal(parseExternalDraft({
     external_id: "queue:duration",
     title: "Duration",
-    architecture: { duration_seconds: "15", goal: "launch" }
+    architecture: { duration_seconds: "15" }
   }).architecture.durationSeconds, 15);
   assert.equal(parseExternalDraft({
     external_id: "queue:snap",
@@ -228,7 +229,7 @@ test("trusted import replies with media report, architecture, and voice status",
       body: JSON.stringify({
         external_id: "queue:media-mix",
         title: "Mixed origins",
-        architecture: { duration_seconds: 30, structure: "not-a-real-name", tone: "not-a-real-name" },
+        architecture: { duration_seconds: 30, structure: "mystery", tone: "documentary" },
         media_urls: [
           "https://media.example.com/galleries/one.jpg",
           "https://foreign.example.com/two.jpg"
@@ -242,8 +243,8 @@ test("trusted import replies with media report, architecture, and voice status",
     assert.equal(mixedBody.media.imported, 1);
     assert.deepEqual(mixedBody.media.skipped, [{ host: "foreign.example.com", reason: "origin_not_allowed" }]);
     assert.equal(mixedBody.architecture.durationSeconds, 30);
-    assert.equal(mixedBody.architecture.structure, "story_arc");
-    assert.equal(mixedBody.architecture.tone, "cinematic");
+    assert.equal(mixedBody.architecture.structure, "mystery");
+    assert.equal(mixedBody.architecture.tone, "documentary");
     assert.ok(mixedBody.voice_status);
     const project = projects.get(ownerId, mixedBody.project_id);
     assert.equal(project.scenes.filter((scene) => scene.media_id).length, 1);
@@ -309,7 +310,7 @@ test("trusted import replies with media report, architecture, and voice status",
     assert.equal(read.status, 200);
     const readBody = await read.json();
     assert.deepEqual(readBody.media, mixedBody.media);
-    assert.equal(readBody.architecture.structure, "story_arc");
+    assert.equal(readBody.architecture.structure, "mystery");
     assert.ok(readBody.voice_status);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -363,7 +364,7 @@ test("trusted imports create one editable project and retry idempotently", async
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({
         external_id: "task/41654960-337a-4288-96c1-96a0e7c2ddb8",
-        architecture: { duration_seconds: 20, goal: "launch" },
+        architecture: { duration_seconds: 20 },
         media_urls: ["http://localhost/a.jpg", "https://example.com/private.jpg"]
       })
     });
@@ -1766,6 +1767,260 @@ test("partner preview route accepts kind preview or final when enabled", async (
     assert.deepEqual(createKinds, ["final"]);
   } finally {
     await new Promise((resolve, reject) => onServer.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+const architectureEnumFields = [
+  ["structure", "hook_cta", "story_arc, mystery, problem_solution, chronological"],
+  ["tone", "bold", "cinematic, documentary, energetic, calm"],
+  ["pace", "frantic", "slow, balanced, fast"],
+  ["goal", "launch", "story, explain, promote, educate"],
+  ["audience", "creators", "general, social, customers, internal"],
+  ["media", "remote", "stock, own, mixed"],
+  ["delivery", "tiktok", "reel, story, youtube"]
+];
+
+test("partner import architecture enums reject unknown values and keep absent defaults", () => {
+  for (const [field, bad, allowedList] of architectureEnumFields) {
+    assert.throws(
+      () => parseExternalDraft({ external_id: "queue:bad-enum", architecture: { [field]: bad } }),
+      (error) => error instanceof ValidationError
+        && error.message === `architecture.${field} invalid: "${bad}" (allowed: ${allowedList})`
+    );
+  }
+  const absent = parseExternalDraft({ external_id: "queue:defaults", title: "Defaults" });
+  assert.equal(absent.architecture.structure, "story_arc");
+  assert.equal(absent.architecture.tone, "cinematic");
+  assert.equal(absent.architecture.pace, "balanced");
+  assert.equal(absent.architecture.goal, "promote");
+  assert.equal(absent.architecture.audience, "social");
+  assert.equal(absent.architecture.media, "stock");
+  assert.equal(absent.architecture.delivery, "reel");
+  const valid = parseExternalDraft({
+    external_id: "queue:valid",
+    architecture: {
+      structure: "problem_solution",
+      tone: "energetic",
+      pace: "fast",
+      goal: "educate",
+      audience: "customers",
+      media: "mixed",
+      delivery: "story"
+    }
+  });
+  assert.deepEqual(valid.architecture.structure, "problem_solution");
+  assert.deepEqual(valid.architecture.tone, "energetic");
+  assert.deepEqual(valid.architecture.pace, "fast");
+  assert.deepEqual(valid.architecture.goal, "educate");
+  assert.deepEqual(valid.architecture.audience, "customers");
+  assert.deepEqual(valid.architecture.media, "mixed");
+  assert.deepEqual(valid.architecture.delivery, "story");
+  assert.equal(parseExternalDraft({ external_id: "queue:trim", architecture: { tone: "  calm  " } }).architecture.tone, "calm");
+  assert.throws(
+    () => parseExternalDraft({ external_id: "queue:case", architecture: { tone: " Cinematic " } }),
+    (error) => error instanceof ValidationError && /architecture\.tone invalid/.test(error.message)
+  );
+});
+
+test("partner import route answers 422 validation for a bad architecture enum", async () => {
+  const ownerId = "11111111-1111-4111-8111-111111111111";
+  const token = "trusted-import-token-that-is-long-enough";
+  const projects = new ProjectService();
+  const server = createServer(createTestApp({
+    projects,
+    externalImports: { token, ownerId, webOrigin: "https://f-motion.example", mediaOrigins: [] }
+  }));
+  const origin = await listen(server);
+  try {
+    const response = await fetch(`${origin}/api/integrations/project-imports`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        external_id: "queue:bad-structure",
+        title: "Bad structure",
+        architecture: { structure: "hook_cta" }
+      })
+    });
+    assert.equal(response.status, 422);
+    const body = await response.json();
+    assert.equal(body.type, "validation");
+    assert.match(body.message, /architecture\.structure invalid: "hook_cta"/);
+    assert.equal(projects.list(ownerId).length, 0);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+function soundtrackTestHarness(externalMediaRequest) {
+  const ownerId = "11111111-1111-4111-8111-111111111111";
+  const token = "trusted-import-token-that-is-long-enough";
+  const projects = new ProjectService();
+  const assets = new Map();
+  const knownObjects = new Map();
+  const repository = {
+    async get(owner, project, id) {
+      const asset = assets.get(id);
+      return asset?.ownerId === owner && asset?.projectId === project ? structuredClone(asset) : undefined;
+    },
+    async insert(asset) { assets.set(asset.id, structuredClone(asset)); },
+    async markImportedStillReady(owner, project, id, sealed, detected) {
+      const asset = assets.get(id);
+      if (!asset || asset.ownerId !== owner || asset.projectId !== project) return undefined;
+      const ready = {
+        ...asset,
+        state: "ready",
+        sealedObjectKey: sealed.objectKey,
+        sealedEtag: sealed.etag,
+        sealedSha256: sealed.sha256,
+        detected
+      };
+      assets.set(id, ready);
+      return ready;
+    }
+  };
+  const store = {
+    async put(key, body, type, bytes) {
+      const chunks = [];
+      if (body instanceof Uint8Array) chunks.push(body);
+      else {
+        for await (const chunk of body) chunks.push(chunk);
+      }
+      const merged = Buffer.concat(chunks);
+      assert.equal(merged.byteLength, bytes);
+      knownObjects.set(key, { type, bytes: merged.byteLength, body: new Uint8Array(merged) });
+      return { etag: "etag" };
+    },
+    async exists(key) { return knownObjects.has(key); },
+    async head(key) {
+      const entry = knownObjects.get(key);
+      return { contentLength: entry?.bytes ?? 0 };
+    },
+    async readPrefix(key, max) {
+      const entry = knownObjects.get(key);
+      if (!entry || entry.type === "copy") return new Uint8Array();
+      if (entry.body) return entry.body.subarray(0, max);
+      return new Uint8Array([0x49, 0x44, 0x33, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    },
+    async copy(fromKey, toKey) {
+      knownObjects.set(toKey, { type: "copy", bytes: knownObjects.get(fromKey)?.bytes ?? 0 });
+      return { etag: "etag" };
+    }
+  };
+  const requested = [];
+  const mp3 = new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const server = createServer(createTestApp({
+    projects,
+    media: { repository, store },
+    externalImports: {
+      token,
+      ownerId,
+      webOrigin: "https://f-motion.example",
+      mediaOrigins: ["https://media.example.com"]
+    },
+    externalMediaRequest: externalMediaRequest ?? (async (input) => {
+      requested.push(String(input));
+      return new Response(mp3, {
+        headers: { "content-type": "audio/mpeg", "content-length": String(mp3.byteLength) }
+      });
+    })
+  }));
+  return { ownerId, token, projects, assets, requested, server, mp3 };
+}
+
+test("partner import soundtrack_url seals audio and attaches upload soundtrack", async () => {
+  const { ownerId, token, projects, assets, requested, server, mp3 } = soundtrackTestHarness();
+  const origin = await listen(server);
+  const soundtrackUrl = "https://media.example.com/music/bed.mp3";
+  try {
+    const response = await fetch(`${origin}/api/integrations/project-imports`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        external_id: "queue:soundtrack-ok",
+        title: "With music",
+        soundtrack_url: soundtrackUrl,
+        soundtrack_bpm: 140,
+        soundtrack_offset_ms: 500,
+        soundtrack_level: 0.6
+      })
+    });
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.deepEqual(body.soundtrack, { imported: true });
+    assert.equal(body.media.requested, 0);
+    const project = projects.get(ownerId, body.project_id);
+    assert.equal(project.brief.soundtrack?.kind, "upload");
+    assert.equal(project.brief.soundtrack?.bpm, 140);
+    assert.equal(project.brief.soundtrack?.offset_ms, 500);
+    assert.equal(project.brief.soundtrack?.level, 0.6);
+    const mediaId = project.brief.soundtrack?.media_id;
+    assert.ok(mediaId);
+    const asset = assets.get(mediaId);
+    assert.equal(asset.state, "ready");
+    assert.equal(asset.detected?.type, "audio/mpeg");
+    assert.ok(project.scenes.every((scene) => scene.media_id !== mediaId));
+    assert.deepEqual(requested, [soundtrackUrl]);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("partner import soundtrack skips report a reason and still succeed", async () => {
+  const mp3 = new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const cases = [
+    {
+      label: "invalid_url",
+      body: { external_id: "queue:st-invalid", soundtrack_url: "http://media.example.com/a.mp3" },
+      reason: "invalid_url",
+      fetchCount: 0
+    },
+    {
+      label: "origin_not_allowed",
+      body: { external_id: "queue:st-origin", soundtrack_url: "https://foreign.example.com/a.mp3" },
+      reason: "origin_not_allowed",
+      fetchCount: 0
+    },
+    {
+      label: "unsupported_type",
+      body: { external_id: "queue:st-type", soundtrack_url: "https://media.example.com/a.bin" },
+      reason: "unsupported_type",
+      fetchCount: 1,
+      response: () => new Response("not audio", {
+        headers: { "content-type": "text/plain", "content-length": "9" }
+      })
+    },
+    {
+      label: "download_failed",
+      body: { external_id: "queue:st-dl", soundtrack_url: "https://media.example.com/missing.mp3" },
+      reason: "download_failed",
+      fetchCount: 1,
+      response: () => new Response("nope", { status: 404, headers: { "content-type": "text/plain" } })
+    }
+  ];
+
+  for (const item of cases) {
+    const requested = [];
+    const harness = soundtrackTestHarness(async (input) => {
+      requested.push(String(input));
+      return item.response ? item.response() : new Response(mp3, {
+        headers: { "content-type": "audio/mpeg", "content-length": String(mp3.byteLength) }
+      });
+    });
+    const origin = await listen(harness.server);
+    try {
+      const response = await fetch(`${origin}/api/integrations/project-imports`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${harness.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ title: item.label, ...item.body })
+      });
+      assert.equal(response.status, 201, item.label);
+      const body = await response.json();
+      assert.deepEqual(body.soundtrack, { imported: false, reason: item.reason }, item.label);
+      assert.equal(harness.projects.get(harness.ownerId, body.project_id).brief.soundtrack, undefined, item.label);
+      assert.equal(requested.length, item.fetchCount, item.label);
+    } finally {
+      await new Promise((resolve, reject) => harness.server.close((error) => error ? reject(error) : resolve()));
+    }
   }
 });
 
