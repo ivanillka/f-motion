@@ -29,6 +29,7 @@ import {
   allowedMediaTypes,
   ExternalMediaImportError,
   importExternalMedia,
+  importExternalSoundtrack,
   isReadyPictureAsset,
   isScenePictureAsset,
   reserveExternalMedia,
@@ -114,7 +115,8 @@ import {
   projectIdForExternalImport,
   sanitizeExternalId,
   type ExternalImportConfig,
-  type ExternalImportMediaReport
+  type ExternalImportMediaReport,
+  type ExternalImportSoundtrackReport
 } from "./external-import.js";
 import { ApiKeyValidationError, type ApiKeyService } from "./api-keys.js";
 import { QuotaExceededError, type PostgresHostUsageService } from "./host-usage.js";
@@ -799,7 +801,11 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
     queued = false,
     playback?: PartnerPlayback,
     voiceStatus?: SpokenVoiceStatus,
-    importEcho?: { architecture?: VideoArchitecture; media?: ExternalImportMediaReport }
+    importEcho?: {
+      architecture?: VideoArchitecture;
+      media?: ExternalImportMediaReport;
+      soundtrack?: ExternalImportSoundtrackReport;
+    }
   ) {
     const projectUrl = externalProjectUrl(webOrigin, project.id);
     const preview = await portraitPreview(ownerId, project.id, project.revision);
@@ -816,7 +822,8 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
       ...(playback ? { playback } : {}),
       ...(voiceStatus ? { voice_status: voiceStatus } : {}),
       ...(importEcho?.architecture ? { architecture: importEcho.architecture } : {}),
-      ...(importEcho?.media ? { media: importEcho.media } : {})
+      ...(importEcho?.media ? { media: importEcho.media } : {}),
+      ...(importEcho?.soundtrack ? { soundtrack: importEcho.soundtrack } : {})
     };
   }
 
@@ -949,7 +956,15 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
     const rawBody = request.body && typeof request.body === "object" && !Array.isArray(request.body)
       ? request.body as Record<string, unknown>
       : {};
-    const draft = parseExternalDraft(rawBody);
+    let draft;
+    try {
+      draft = parseExternalDraft(rawBody);
+    } catch (error) {
+      if (error instanceof ValidationError) {
+        return response.status(422).json({ type: "validation", message: error.message });
+      }
+      throw error;
+    }
     let storedNotifyUrl: string | undefined;
     if (draft.notifyUrl) {
       if (!options.renderNotify) {
@@ -964,6 +979,7 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
     const rawMediaField = rawBody.media_urls !== undefined ? rawBody.media_urls : rawBody.mediaUrls;
     const mediaSkipped = mediaSkipsFromRequest(rawMediaField, integration.mediaOrigins);
     let mediaReport: ExternalImportMediaReport | undefined;
+    let soundtrackReport: ExternalImportSoundtrackReport | undefined;
     const reply = async (
       project: ProjectSnapshot,
       created: boolean,
@@ -982,7 +998,11 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
         false,
         undefined,
         partnerVoiceStatusOnImport(integration.ownerId, project),
-        { architecture: draft.architecture, ...(report ? { media: report } : {}) }
+        {
+          architecture: draft.architecture,
+          ...(report ? { media: report } : {}),
+          ...(soundtrackReport ? { soundtrack: soundtrackReport } : {})
+        }
       ));
     };
     try {
@@ -1100,6 +1120,52 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
         imported: importedMediaIds.length,
         dropped: Math.max(0, allowedMediaUrls.length - scenes.length)
       };
+      if (draft.soundtrackRequested) {
+        if (!draft.soundtrackUrl) {
+          soundtrackReport = { imported: false, reason: "invalid_url" };
+        } else if (!options.media) {
+          soundtrackReport = { imported: false, reason: "download_failed" };
+        } else {
+          const soundtrackId = mediaIdForExternalImport(projectId, draft.soundtrackUrl);
+          const soundtrackResult = await importExternalSoundtrack(
+            integration.ownerId,
+            projectId,
+            soundtrackId,
+            draft.soundtrackUrl,
+            options.media.repository,
+            options.media.store,
+            integration.mediaOrigins,
+            options.externalMediaRequest
+          );
+          soundtrackReport = {
+            imported: soundtrackResult.imported,
+            ...(soundtrackResult.reason ? { reason: soundtrackResult.reason } : {})
+          };
+          if (soundtrackResult.imported && soundtrackResult.mediaId) {
+            try {
+              project = await projects.command(integration.ownerId, {
+                command_id: randomUUID(),
+                project_id: project.id,
+                base_revision: project.revision,
+                client_timestamp: new Date().toISOString(),
+                kind: "update_soundtrack",
+                payload: {
+                  soundtrack: {
+                    kind: "upload",
+                    media_id: soundtrackResult.mediaId,
+                    bpm: draft.soundtrackBpm,
+                    offset_ms: draft.soundtrackOffsetMs,
+                    level: draft.soundtrackLevel
+                  }
+                }
+              });
+            } catch (error) {
+              console.error("external soundtrack attach skipped", error instanceof Error ? error.message : error);
+              soundtrackReport = { imported: false, reason: "download_failed" };
+            }
+          }
+        }
+      }
       await projects.bindHostImport(integration.ownerId, project.id, {
         externalId: draft.externalId,
         ...(storedNotifyUrl ? { notifyUrl: storedNotifyUrl } : {}),

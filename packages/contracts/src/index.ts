@@ -3,6 +3,14 @@ import { validateSceneKindFields } from "./scene-kind.js";
 
 export const contractVersion = 1 as const;
 
+/** Partner and command validation failures map to HTTP 422 in the API. */
+export class ValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ValidationError";
+  }
+}
+
 /**
  * Scenes one project storyboard can hold. Manual storyboards and photo reels
  * share the cap, and a photo reel spends its last scene on the end card, so the
