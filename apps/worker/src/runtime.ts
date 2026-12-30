@@ -7,7 +7,12 @@ import {
   S3Client
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { isProjectSnapshot, type ProjectSnapshot } from "@f-engine/contracts";
+import {
+  isCardSceneKind,
+  isProjectSnapshot,
+  sceneKindOf,
+  type ProjectSnapshot
+} from "@f-engine/contracts";
 import {
   deliverRenderNotify,
   renderNotifyConfigFromEnv,
@@ -457,7 +462,10 @@ async function mediaInputsFor(
   if (!snapshot.scenes.length) throw new Error("render input has no scenes");
   const inputs: Record<string, MediaInput> = {};
   for (const scene of snapshot.scenes) {
-    if (!scene.media_id) throw new Error("scene media is missing");
+    if (!scene.media_id) {
+      if (isCardSceneKind(sceneKindOf(scene)) || scene.left_empty === true) continue;
+      throw new Error("scene media is missing");
+    }
     if (inputs[scene.media_id]) continue;
     inputs[scene.media_id] = await loadSealedMedia(
       pool, store, snapshot, scene.media_id, directory, signal, limits, "scene"

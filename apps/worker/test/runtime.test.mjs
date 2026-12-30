@@ -316,7 +316,7 @@ test("render fails closed when attached media is missing instead of falling back
   assert.equal(uploaded, false);
 });
 
-test("render fails closed when a scene omits media_id instead of substituting gray", async () => {
+test("render fails closed when a picture scene omits media_id and is not left_empty", async () => {
   const pool = createFakePool("queued", renderInput);
   let uploaded = false;
   const handlers = createQueueHandlers(pool, fixtureStore({
@@ -328,6 +328,72 @@ test("render fails closed when a scene omits media_id instead of substituting gr
   ), { state: "failed" });
   assert.equal(uploaded, false);
   assert.equal(pool.getState(), "failed");
+});
+
+const cardOnlyInput = {
+  ...renderInput,
+  scenes: [
+    {
+      ...scenePayload,
+      id: "card-title",
+      order: 0,
+      kind: "title",
+      card_heading: "Explainer title",
+      caption: ""
+    },
+    {
+      ...scenePayload,
+      id: "card-bullets",
+      order: 1,
+      kind: "bullets",
+      bullet_items: ["First", "Second"],
+      caption: "",
+      duration_ms: 800
+    }
+  ]
+};
+
+test("render completes for explainer card scenes without scene media", async () => {
+  const pool = createFakePool("queued", cardOnlyInput);
+  const handlers = createQueueHandlers(pool, fixtureStore({ async put() {} }), profile);
+  const result = await handlers.render(
+    { jobId: "card-only", ownerId: "owner", projectId: "project", revision: 0 },
+    new AbortController().signal
+  );
+  assert.equal(result.state, "complete");
+  assert.ok(result.objectKey);
+  assert.equal(pool.getState(), "complete");
+});
+
+test("render completes for left_empty picture scenes mixed with sealed media", async () => {
+  const mixedInput = {
+    ...renderInput,
+    scenes: [
+      {
+        ...scenePayload,
+        id: "left-empty",
+        order: 0,
+        left_empty: true,
+        duration_ms: 500
+      },
+      {
+        ...scenePayload,
+        id: "scene-2",
+        order: 1,
+        media_id: "asset",
+        duration_ms: 500
+      }
+    ]
+  };
+  const pool = createFakePool("queued", mixedInput, { mediaRow: sealedMediaRow });
+  const handlers = createQueueHandlers(pool, fixtureStore({ async put() {} }), profile);
+  const result = await handlers.render(
+    { jobId: "left-empty-mix", ownerId: "owner", projectId: "project", revision: 0 },
+    new AbortController().signal
+  );
+  assert.equal(result.state, "complete");
+  assert.ok(result.objectKey);
+  assert.equal(pool.getState(), "complete");
 });
 
 test("buildRenderJob refuses a declared media_id without a resolved input", async () => {
