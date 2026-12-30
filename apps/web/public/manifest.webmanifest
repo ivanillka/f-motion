@@ -1,7 +1,7 @@
 {
   "name": "F-Motion",
   "short_name": "F-Motion",
-  "description": "Turn stills and clips into short motion reels",
+  "description": "Many personal reels from your own stills",
   "start_url": "/app/",
   "scope": "/app/",
   "display": "standalone",

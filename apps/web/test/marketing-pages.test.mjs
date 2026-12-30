@@ -70,7 +70,10 @@ test("hosted splash is the static marketing site, not the cube", async () => {
   assert.doesNotMatch(site, /isMarketingPath/);
   assert.doesNotMatch(site, /mkt-cube/);
   assert.match(site, /lazy\(\(\) => import\("\.\/main"\)/);
-  assert.match(home, /Turn stills and clips into short motion reels/);
+  assert.match(
+    home,
+    /Models make one long clip\. F-Motion makes a hundred personal ones from your own stills/
+  );
   assert.doesNotMatch(home, /fotium/i);
   assert.match(home, /href="\/app\/"/);
   assert.doesNotMatch(home, /href="\/login"/);
@@ -81,7 +84,7 @@ test("home links the live studio and shows approved English and Czech copy", asy
   const home = await readFile(new URL("../public/web/index.html", import.meta.url), "utf8");
   const cs = await readFile(new URL("../public/web/cs/index.html", import.meta.url), "utf8");
   const en = [
-    "Turn stills and clips into short motion reels.",
+    "Models make one long clip. F-Motion makes a hundred personal ones from your own stills.",
     "View on GitHub",
     "https://github.com/ivanillka/f-motion",
     "Open Studio",
@@ -110,7 +113,7 @@ test("home links the live studio and shows approved English and Czech copy", asy
     "Render 9:16, 16:9, or both, and switch the preview between them.",
     "Mix mode",
     "Mix your own photos with a connected source, then close on your own question.",
-    "F-Motion turns photos and clips into short motion reels. Studio UI, partner import API, reel engine. Self-host when you want the pipeline on your own stack.",
+    "Many personal reels from your stills and clips. Studio UI, partner import API, reel engine. Self-host when you want the pipeline on your own stack.",
     "Atelier, sitting room, still life, mist.",
     "Architecture and design contract on GitHub",
     "Built for Prague studio workflows and short motion reels.",
@@ -118,7 +121,7 @@ test("home links the live studio and shows approved English and Czech copy", asy
     "github.com/ivanillka/f-motion"
   ];
   const czech = [
-    "Proměň fotky a klipy v krátké motion reels.",
+    "Modely udělají jeden dlouhý klip. F-Motion z tvých vlastních fotek udělá stovku osobních.",
     ">GitHub<",
     "Otevřít Studio",
     "Co je ve studiu",
@@ -145,7 +148,7 @@ test("home links the live studio and shows approved English and Czech copy", asy
     "Renderuj 9:16, 16:9, nebo obojí a přepínej mezi nimi náhled.",
     "Mix režim",
     "Míchej vlastní fotky s připojeným zdrojem a zakonči vlastní otázkou.",
-    "krátké motion reels z fotek a klipů. Studio, partner import API, reel engine. Self-host když chceš pipeline u sebe.",
+    "Stovky osobních reelů z tvých fotek a klipů. Studio, partner import API, reel engine. Self-host když chceš pipeline u sebe.",
     "Ateliér, obývák, zátiší, mlha.",
     "Architektura a kontrakt designu na GitHubu",
     "Pro pražské studio workflow a krátké reels."
