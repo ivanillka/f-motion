@@ -126,8 +126,11 @@ import {
   isReadyPictureMedia,
   pictureMediaForFill,
   reservedAudioMediaIds,
+  exportBlockingSceneOrders,
   scenePictureReady,
-  sceneVisualReady
+  sceneReadyForExport,
+  sceneVisualReady,
+  storyboardCardTile
 } from "./picture-media";
 import {
   isCardSceneKind,
@@ -4175,14 +4178,12 @@ export function App() {
     setCtaDraft(project?.brief.cta ?? "");
   }, [project?.id, project?.brief.cta]);
   const allScenesHaveMedia = Boolean(project?.scenes.length && project.scenes.every((scene) =>
-    sceneVisualReady(scene, sceneMedia)));
+    sceneReadyForExport(scene, sceneMedia, sceneEmptyReasonFor(scene))));
   const allScenesHavePreview = Boolean(project?.scenes.length && project.scenes.every((scene) =>
     sceneVisualReady(scene, sceneMedia)
     && (isCardSceneKind(sceneKindOf(scene)) || scenePreviewUrl(sceneMedia[scene.media_id!]))));
   const v2ExportBlockingOrders = project
-    ? project.scenes
-      .filter((scene) => !sceneVisualReady(scene, sceneMedia) && !sceneEmptyReasonFor(scene))
-      .map((scene) => scene.order + 1)
+    ? exportBlockingSceneOrders(project.scenes, sceneMedia, sceneEmptyReasonFor)
     : [];
   const v2ExportHint = v2ExportDisabledHint(v2ExportBlockingOrders);
   useEffect(() => {
@@ -5204,6 +5205,7 @@ export function App() {
           && !isPictureMediaType(media.detected.type)
         );
         const previewUrl = pictureReady ? scenePreviewUrl(media) : undefined;
+        const cardTile = storyboardCardTile(scene);
         const emptyReason = notPicture
           ? (sceneEmptyReasonFor(scene) ?? "not_a_picture")
           : sceneEmptyReasonFor(scene);
@@ -5240,7 +5242,12 @@ export function App() {
                   style={{ objectPosition: `${clampFocus(scene.focal_x) * 100}% ${clampFocus(scene.focal_y) * 100}%` }}
                   onError={() => setBrokenPictureScenes((current) => ({ ...current, [scene.id]: true }))}
                 />)
-            : (
+            : cardTile ? (
+              <span className="scene-empty scene-empty-card">
+                <span className="scene-empty-card-kind">{cardTile.kindLabel}</span>
+                <span className="scene-empty-card-line">{cardTile.line}</span>
+              </span>
+            ) : (
               <span className="scene-empty">
                 {sceneProgress[scene.id] === "finding" ? "Finding…"
                   : sceneProgress[scene.id] === "inspecting" ? "Checking…"

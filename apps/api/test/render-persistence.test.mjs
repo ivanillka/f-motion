@@ -411,6 +411,103 @@ test("render enqueue rejects empty, missing, foreign, and non-ready media", asyn
   }
 });
 
+function storyboardScene(base, order, extra) {
+  const { media_id: _media, id: _id, ...withoutMedia } = base;
+  const scene = {
+    ...withoutMedia,
+    order,
+    caption: base.caption ?? "",
+    visual_prompt: base.visual_prompt ?? "render fixture visual",
+    ...extra,
+    id: extra.id ?? randomUUID(),
+    order
+  };
+  if (!("media_id" in extra)) delete scene.media_id;
+  return scene;
+}
+
+test("render enqueue accepts card-only and left_empty picture scenes", async () => {
+  const schema = `render_cards_${randomUUID().replaceAll("-", "_")}`;
+  const admin = new pg.Pool({ connectionString: databaseUrl });
+  await admin.query(`CREATE SCHEMA "${schema}"`);
+  const pool = new pg.Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
+  const server = createServer();
+  try {
+    await applyMigrations(pool, renderMigrations);
+    await pool.query(`INSERT INTO "User" (id, state) VALUES ('owner', 'active')`);
+    const projects = new PostgresProjectRepository(pool);
+    const renders = new PostgresRenderRepository(pool);
+    server.on("request", createTestApp({ ownerId: "owner", projects, renders }));
+    const origin = await listen(server);
+
+    const cardsOnly = await projects.create("owner", { purpose: "Cards", audience: "Teams", tone: "Warm" });
+    const cardsSelected = await projects.command("owner", {
+      command_id: "select-cards",
+      project_id: cardsOnly.id,
+      base_revision: 0,
+      client_timestamp: "diagnostic",
+      kind: "select_concept",
+      payload: { concept_id: "direct" }
+    });
+    const base = cardsSelected.scenes[0];
+    const cardKinds = [
+      { kind: "title", card_heading: "Title card" },
+      { kind: "code", code_text: "npm test" },
+      { kind: "terminal", terminal_command: "npm run build", terminal_output: "ok" },
+      { kind: "bullets", bullet_items: ["One", "Two"] },
+      { kind: "cta", cta_line: "Start now" }
+    ];
+    const cardScenes = cardKinds.map((fields, order) => storyboardScene(base, order, fields));
+    const cardBoard = await projects.command("owner", {
+      command_id: "replace-cards",
+      project_id: cardsOnly.id,
+      base_revision: cardsSelected.revision,
+      client_timestamp: "diagnostic",
+      kind: "replace_storyboard",
+      payload: { scenes: cardScenes }
+    });
+    assert.equal(cardBoard.scenes.length, 5);
+    const cardJob = await renders.create("owner", cardsOnly.id, "preview");
+    assert.equal(cardJob.state, "queued");
+    const cardHttp = await fetch(`${origin}/api/projects/${cardsOnly.id}/render`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "preview" })
+    });
+    assert.equal(cardHttp.status, 202);
+
+    const mixed = await projects.create("owner", { purpose: "Mixed", audience: "Teams", tone: "Warm" });
+    const mixedSelected = await projects.command("owner", {
+      command_id: "select-mixed",
+      project_id: mixed.id,
+      base_revision: 0,
+      client_timestamp: "diagnostic",
+      kind: "select_concept",
+      payload: { concept_id: "direct" }
+    });
+    await insertReadySealedMedia(pool, { id: "mixed-ready", ownerId: "owner", projectId: mixed.id });
+    const mixedBase = mixedSelected.scenes[0];
+    await projects.command("owner", {
+      command_id: "replace-mixed",
+      project_id: mixed.id,
+      base_revision: mixedSelected.revision,
+      client_timestamp: "diagnostic",
+      kind: "replace_storyboard",
+      payload: {
+        scenes: [
+          storyboardScene(mixedBase, 0, { left_empty: true }),
+          storyboardScene(mixedBase, 1, { media_id: "mixed-ready" })
+        ]
+      }
+    });
+    const mixedJob = await renders.create("owner", mixed.id, "preview");
+    assert.equal(mixedJob.state, "queued");
+  } finally {
+    if (server.listening) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await pool.end();
+    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await admin.end();
+  }
+});
+
 test("render-input migration refuses to relabel an ambiguous historical job", async () => {
   const schema = `render_migration_${randomUUID().replaceAll("-", "_")}`;
   const admin = new pg.Pool({ connectionString: databaseUrl });

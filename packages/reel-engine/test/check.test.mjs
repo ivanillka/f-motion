@@ -73,6 +73,25 @@ test("title card scenes pass check without media", () => {
   assert.deepEqual(report.errors, []);
 });
 
+test("left_empty picture scenes skip media_missing", () => {
+  const report = checkProject(
+    snapshot([
+      scene({ id: "empty", order: 0, media_id: undefined, left_empty: true }),
+      scene({ id: "filled", order: 1, media_id: "m1" })
+    ]),
+    { media: ready }
+  );
+  assert.deepEqual(report.errors, []);
+});
+
+test("picture scenes without media still need media when not left_empty", () => {
+  const report = checkProject(
+    snapshot([scene({ media_id: undefined })]),
+    { media: {} }
+  );
+  assert.deepEqual(codes(report), ["media_missing"]);
+});
+
 test("media must exist and be ready", () => {
   const report = checkProject(
     snapshot([

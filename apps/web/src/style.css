@@ -825,6 +825,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   justify-self: center;
 }
 .scene-empty { display: grid; place-items: center; background: var(--soft); color: var(--muted); font-size: var(--text-micro); }
+.scene-empty-card { gap: 2px; padding: 4px; text-align: center; line-height: 1.2; }
+.scene-empty-card-kind { font-size: 0.85em; opacity: 0.85; text-transform: uppercase; letter-spacing: 0.04em; }
+.scene-empty-card-line { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .scene-card > span:last-child {
   color: var(--muted);
   font-size: var(--text-micro);

@@ -107,9 +107,35 @@ export type SceneReadinessInput = {
   card_body?: string;
   code_text?: string;
   terminal_command?: string;
+  terminal_output?: string;
   bullet_items?: string[];
   cta_line?: string;
 };
+
+const STORYBOARD_CARD_KIND_LABEL: Record<Exclude<SceneKind, "picture">, string> = {
+  title: "Title",
+  code: "Code",
+  terminal: "Terminal",
+  bullets: "Bullets",
+  cta: "CTA"
+};
+
+/** Storyboard tile copy for explainer card scenes (no picture preview). */
+export function storyboardCardTile(
+  scene: SceneReadinessInput
+): { kindLabel: string; line: string } | undefined {
+  const kind = sceneKindOf(scene);
+  if (!isCardSceneKind(kind)) return undefined;
+  const cardKind = kind as Exclude<SceneKind, "picture">;
+  const kindLabel = STORYBOARD_CARD_KIND_LABEL[cardKind];
+  let line = kindLabel;
+  if (cardKind === "title") line = scene.card_heading?.trim() || kindLabel;
+  else if (cardKind === "code") line = scene.code_text?.trim().split("\n")[0] || kindLabel;
+  else if (cardKind === "terminal") line = scene.terminal_command?.trim() || kindLabel;
+  else if (cardKind === "bullets") line = scene.bullet_items?.[0]?.trim() || kindLabel;
+  else if (cardKind === "cta") line = scene.cta_line?.trim() || kindLabel;
+  return { kindLabel, line };
+}
 
 /** True when the scene can preview and export (picture media or card text). */
 export function sceneVisualReady(
@@ -120,6 +146,32 @@ export function sceneVisualReady(
     return sceneCardContentReady(scene as Parameters<typeof sceneCardContentReady>[0]);
   }
   return scenePictureReady(scene.media_id, mediaById);
+}
+
+export type SceneExportInput = SceneReadinessInput & {
+  order?: number;
+  left_empty?: boolean;
+};
+
+/** Matches the v2 drawer Export gate and the header Export video button. */
+export function sceneReadyForExport(
+  scene: SceneExportInput,
+  mediaById: Readonly<Record<string, DetectedMedia | undefined>>,
+  transientEmptyReason?: string
+): boolean {
+  return sceneVisualReady(scene, mediaById)
+    || (scene.left_empty === true && !scene.media_id)
+    || Boolean(transientEmptyReason);
+}
+
+export function exportBlockingSceneOrders<T extends SceneExportInput & { order: number }>(
+  scenes: readonly T[],
+  mediaById: Readonly<Record<string, DetectedMedia | undefined>>,
+  transientEmptyReasonFor?: (scene: T) => string | undefined
+): number[] {
+  return scenes
+    .filter((scene) => !sceneReadyForExport(scene, mediaById, transientEmptyReasonFor?.(scene)))
+    .map((scene) => scene.order + 1);
 }
 
 export const ATTACH_NOT_PICTURE = "That file is audio, not a picture. Pick an image or video for this scene.";
