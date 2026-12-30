@@ -662,7 +662,10 @@ test("build puts marketing at site root with studio under /app", async () => {
   await access(new URL("music/pulse.mp3", dist));
   const home = await readFile(new URL("index.html", dist), "utf8");
   const redirects = await readFile(new URL("_redirects", dist), "utf8");
-  assert.match(home, /Turn stills and clips into short motion reels/);
+  assert.match(
+    home,
+    /Models make one long clip\. F-Motion makes a hundred personal ones from your own stills/
+  );
   assert.doesNotMatch(home, /fotium/i);
   assert.doesNotMatch(home, />Soon</);
   assert.match(home, /href="\/app\/"/);
@@ -721,7 +724,7 @@ test("marketing site ships Stitch-shaped home + integrate without CDN Tailwind",
   const css = await readFile(new URL("web.css", root), "utf8");
   const motion = await readFile(new URL("web-motion.js", root), "utf8");
   for (const phrase of [
-    "Turn stills and clips into short motion reels.",
+    "Models make one long clip. F-Motion makes a hundred personal ones from your own stills.",
     "View on GitHub",
     "Open Studio",
     "href=\"/app/\"",

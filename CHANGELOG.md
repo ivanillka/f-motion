@@ -49,6 +49,7 @@ studio under **Settings → What’s new**. Product version lives in root
 
 ### Site
 
+- Landing hero line on `/` and `/cs/` states the one-long-clip vs many personal reels positioning under the wordmark.
 - Public `/` is the soft-launch landing (English, Czech at `/cs/`). Studio stays labeled Soon / Brzy. GitHub is the primary link.
 - Hosted Login and `/studio` are open again on f-motion.com. Uninvited accounts still get 403. How it works stays coming soon. Set `VITE_STUDIO_COMING_SOON=1` to re-gate the studio.
 - Splash feature buttons are Studio, How it works, GitHub, and Self-host. GitHub opens the agent skill (`skills/fmotion`). Hosted was the same CTA as Studio and is gone; `/hosted` still opens home.

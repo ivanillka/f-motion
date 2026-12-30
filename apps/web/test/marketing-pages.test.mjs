@@ -70,7 +70,10 @@ test("hosted splash is the static marketing site, not the cube", async () => {
   assert.doesNotMatch(site, /isMarketingPath/);
   assert.doesNotMatch(site, /mkt-cube/);
   assert.match(site, /lazy\(\(\) => import\("\.\/main"\)/);
-  assert.match(home, /Turn stills and clips into short motion reels/);
+  assert.match(
+    home,
+    /Models make one long clip\. F-Motion makes a hundred personal ones from your own stills/
+  );
   assert.doesNotMatch(home, /fotium/i);
   assert.match(home, /href="\/app\/"/);
   assert.doesNotMatch(home, /href="\/login"/);
@@ -81,7 +84,7 @@ test("home links the live studio and shows approved English and Czech copy", asy
   const home = await readFile(new URL("../public/web/index.html", import.meta.url), "utf8");
   const cs = await readFile(new URL("../public/web/cs/index.html", import.meta.url), "utf8");
   const en = [
-    "Turn stills and clips into short motion reels.",
+    "Models make one long clip. F-Motion makes a hundred personal ones from your own stills.",
     "View on GitHub",
     "https://github.com/ivanillka/f-motion",
     "Open Studio",
@@ -118,7 +121,7 @@ test("home links the live studio and shows approved English and Czech copy", asy
     "github.com/ivanillka/f-motion"
   ];
   const czech = [
-    "Proměň fotky a klipy v krátké motion reels.",
+    "Modely udělají jeden dlouhý klip. F-Motion z tvých vlastních fotek udělá stovku osobních.",
     ">GitHub<",
     "Otevřít Studio",
     "Co je ve studiu",
