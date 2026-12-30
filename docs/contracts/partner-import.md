@@ -187,7 +187,12 @@ Hosts **must** prefer `projectUrl` (camelCase) when opening a browser tab.
 - `voice_status` reports spoken-line attachment (`attached`, `ready`, `lines`,
   optional `reason`). Import does not block on narration synthesis; poll
   `GET /v1/integrations/project-imports` until `voice_status.ready` is true when
-  you need playback with voice.
+  you need playback with voice. `POST /v1/projects/{project_id}/render` answers
+  `422` with `{ "type": "voice_not_ready", "voice_status": { ... } }` while
+  narration is still preparing or the last synthesis attempt failed, and does
+  not enqueue a render or spend a render unit. Poll the import read until
+  `voice_status.ready` before rendering. A cut with no Spoken captions is never
+  held on this gate.
 
 The same `external_id` always returns that draft. A second import does not
 create a second project. `GET /v1/integrations/project-imports?external_id=`

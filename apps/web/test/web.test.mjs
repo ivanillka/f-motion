@@ -56,9 +56,11 @@ test("required recovery, accessibility, and preview language is present", async 
   assert.doesNotMatch(source, /Test stale revision|Choose one concept/);
   assert.doesNotMatch(source, /Automatically matched|strongest licensed match|Finding the best/);
   assert.doesNotMatch(source, /Preview ready\. Fill empty scenes/);
-  assert.match(source, /setStatus\(v2StoryboardStatus\(/);
-  assert.match(source, /v2ExportDisabledHint\(v2ExportBlockingOrders\)/);
-  assert.match(source, /disabledReason=\{v2ExportHint\}/);
+  assert.match(source, /v2StoryboardStatusLine\(/);
+  assert.match(source, /v2ExportHint\(v2ExportBlockingOrders, voiceStatus\)/);
+  assert.match(source, /disabledReason=\{v2ExportHintText\}/);
+  assert.match(source, /voice_not_ready/);
+  assert.match(source, /v2VoiceNotReadyMessage/);
   assert.match(source, /scrollIntoView\?\.\(\{ block: "nearest" \}\)/);
   assert.match(source, /persistSceneLeftEmpty\(sceneId\)/);
   // Media fills strip left_empty here, and the media attach paths do it through sceneWithAttachedMedia.
