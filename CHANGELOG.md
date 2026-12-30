@@ -6,6 +6,10 @@ studio under **Settings → What’s new**. Product version lives in root
 
 ## [Unreleased]
 
+### Partner imports
+
+- Partner imports with beats plus a distinct `call_to_action` mark the closing CTA scene `left_empty` when no own still binds to it, so `/check` stays clean and render enqueue accepts the storyboard without repeating the CTA as the last beat. Ship together with Pages, the API, and the VPS in one release.
+
 ### Access
 
 - Hosted studio access adds `open_beta`: capped sign-up without invites (`FENGINE_OPEN_BETA_MAX_USERS`, default 50), optional `FENGINE_ALLOWED_USER_IDS` bypass, per-user free renders unchanged (`FENGINE_FREE_RENDER_UNITS`, default 25), operator weekly SQL on `fmotion_report.weekly_summary`, and studio copy **This account does not have studio access yet. The beta may be full.** on HTTP 403. Ship together with Pages, the API, and the VPS in one release.
