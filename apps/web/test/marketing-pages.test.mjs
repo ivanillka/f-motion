@@ -113,7 +113,7 @@ test("home links the live studio and shows approved English and Czech copy", asy
     "Render 9:16, 16:9, or both, and switch the preview between them.",
     "Mix mode",
     "Mix your own photos with a connected source, then close on your own question.",
-    "F-Motion turns photos and clips into short motion reels. Studio UI, partner import API, reel engine. Self-host when you want the pipeline on your own stack.",
+    "Many personal reels from your stills and clips. Studio UI, partner import API, reel engine. Self-host when you want the pipeline on your own stack.",
     "Atelier, sitting room, still life, mist.",
     "Architecture and design contract on GitHub",
     "Built for Prague studio workflows and short motion reels.",
@@ -148,7 +148,7 @@ test("home links the live studio and shows approved English and Czech copy", asy
     "Renderuj 9:16, 16:9, nebo obojí a přepínej mezi nimi náhled.",
     "Mix režim",
     "Míchej vlastní fotky s připojeným zdrojem a zakonči vlastní otázkou.",
-    "krátké motion reels z fotek a klipů. Studio, partner import API, reel engine. Self-host když chceš pipeline u sebe.",
+    "Stovky osobních reelů z tvých fotek a klipů. Studio, partner import API, reel engine. Self-host když chceš pipeline u sebe.",
     "Ateliér, obývák, zátiší, mlha.",
     "Architektura a kontrakt designu na GitHubu",
     "Pro pražské studio workflow a krátké reels."
