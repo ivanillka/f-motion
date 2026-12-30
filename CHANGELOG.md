@@ -10,6 +10,12 @@ studio under **Settings → What’s new**. Product version lives in root
 
 - Render refuses narrated cuts until spoken voice is ready: `POST /api/projects/{id}/render` answers `422` with `voice_not_ready` and spends no render unit when Spoken lines are not mixed yet, studio project reads expose `voice_status`, the create flow shows preparing or failed narration on the storyboard line and in Export, and partner import docs say to poll until `voice_status.ready` before rendering. Ship together with Pages, the API, and the VPS in one release.
 
+### Integrations
+
+- Partner import rejects unknown `architecture` enum values with HTTP `422` and a validation message that names the field and allowed values; absent fields still use defaults. Ship together with Pages, the API, and the VPS in one release.
+- Partner import accepts an optional `soundtrack_url` on the media allowlist, seals the audio to the project soundtrack, and reports `soundtrack.imported` or a skip reason without failing the import. Ship together with Pages, the API, and the VPS in one release.
+- Partner imports with beats plus a distinct `call_to_action` mark the closing CTA scene `left_empty` when no own still binds to it, so `/check` stays clean and render enqueue accepts the storyboard without repeating the CTA as the last beat. Ship together with Pages, the API, and the VPS in one release.
+
 ### Access
 
 - Hosted studio access adds `open_beta`: capped sign-up without invites (`FENGINE_OPEN_BETA_MAX_USERS`, default 50), optional `FENGINE_ALLOWED_USER_IDS` bypass, per-user free renders unchanged (`FENGINE_FREE_RENDER_UNITS`, default 25), operator weekly SQL on `fmotion_report.weekly_summary`, and studio copy **This account does not have studio access yet. The beta may be full.** on HTTP 403. Ship together with Pages, the API, and the VPS in one release.

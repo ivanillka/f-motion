@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { CommandEnvelope, ProjectSnapshot, ProjectSummary } from "@f-engine/contracts";
+import { ValidationError, type CommandEnvelope, type ProjectSnapshot, type ProjectSummary } from "@f-engine/contracts";
 import type { Pool, PoolClient } from "pg";
 import type { VideoArchitecture } from "@f-engine/contracts";
 import { applyCommand, conceptsFor } from "@f-engine/reel-engine";
@@ -13,7 +13,7 @@ export class NotFoundError extends Error {
   constructor() { super("not found"); }
 }
 
-export class ValidationError extends Error {}
+export { ValidationError };
 
 export interface HostImportBinding {
   externalId: string;

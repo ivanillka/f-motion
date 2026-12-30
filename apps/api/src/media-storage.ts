@@ -204,6 +204,29 @@ export function resolveImportedMediaType(contentType: string | null, bytes: Uint
   throw new ExternalMediaImportError(`external media type rejected (${header || "empty"})`);
 }
 
+function resolveImportedAudioType(contentType: string | null, bytes: Uint8Array): string | undefined {
+  const header = headerMediaType(contentType);
+  if (allowedAudioTypes.has(header)) {
+    const sniffed = audioTypeFromBytes(bytes, header);
+    if (sniffed && allowedAudioTypes.has(sniffed)) return sniffed;
+  }
+  const sniffed = audioTypeFromBytes(bytes, allowedAudioTypes.has(header) ? header : undefined);
+  if (sniffed && allowedAudioTypes.has(sniffed)) return sniffed;
+  return undefined;
+}
+
+export type ExternalSoundtrackImportReason =
+  | "invalid_url"
+  | "origin_not_allowed"
+  | "unsupported_type"
+  | "download_failed";
+
+export interface ExternalSoundtrackImportResult {
+  imported: boolean;
+  reason?: ExternalSoundtrackImportReason;
+  mediaId?: string;
+}
+
 export interface StoredMedia {
   id: string;
   ownerId: string;
@@ -966,6 +989,97 @@ export async function reserveExternalMedia(
   };
   await repository.insert(asset);
   return asset;
+}
+
+function soundtrackHttpsUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.hash) return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Copies allowlisted partner soundtrack audio into sealed storage; never attaches to scenes. */
+export async function importExternalSoundtrack(
+  ownerId: string,
+  projectId: string,
+  id: string,
+  sourceUrl: string,
+  repository: Pick<PostgresMediaRepository, "get" | "insert" | "markImportedStillReady">,
+  store: Pick<PrivateObjectStore, "put" | "exists" | "copy" | "readPrefix" | "head">,
+  allowedOrigins: readonly string[],
+  request: typeof fetch = fetch,
+  temporaryRoot = tmpdir()
+): Promise<ExternalSoundtrackImportResult> {
+  const normalized = soundtrackHttpsUrl(sourceUrl);
+  if (!normalized) return { imported: false, reason: "invalid_url" };
+  if (!allowedOrigins.length || !allowedOrigins.includes(new URL(normalized).origin)) {
+    return { imported: false, reason: "origin_not_allowed" };
+  }
+  const existing = await repository.get(ownerId, projectId, id);
+  if (existing?.state === "ready" && allowedAudioTypes.has(existing.detected?.type ?? existing.declaredType)) {
+    return { imported: true, mediaId: id };
+  }
+
+  const directory = await mkdtemp(join(temporaryRoot ?? tmpdir(), "fengine-soundtrack-"));
+  const path = join(directory, "audio");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
+  timeout.unref();
+  let response: Response | undefined;
+  try {
+    response = await request(normalized, {
+      redirect: "follow",
+      signal: controller.signal,
+      headers: { accept: "audio/mpeg,audio/wav,audio/mp4,audio/x-m4a,*/*;q=0.8" }
+    });
+    if (!response.ok) return { imported: false, reason: "download_failed" };
+    const finalUrl = response.url || normalized;
+    if (!importedUrlAllowed(finalUrl, allowedOrigins)) {
+      return { imported: false, reason: "origin_not_allowed" };
+    }
+    const bytes = await spoolBoundedBody(response, path, maximumMediaBytes, controller.signal)
+      .catch(() => null);
+    if (bytes === null) return { imported: false, reason: "download_failed" };
+    const head = await filePrefix(path, 64);
+    const declaredType = resolveImportedAudioType(response.headers.get("content-type"), head);
+    if (!declaredType) return { imported: false, reason: "unsupported_type" };
+    const asset: StoredMedia = {
+      id,
+      ownerId,
+      projectId,
+      quarantineObjectKey: `projects/${projectId}/media-quarantine/${id}`,
+      state: "admitted",
+      declaredType,
+      maxBytes: bytes
+    };
+    const upload = createReadStream(path);
+    try {
+      await store.put(asset.quarantineObjectKey, upload, declaredType, bytes);
+    } finally {
+      upload.destroy();
+      await finished(upload).catch(() => undefined);
+    }
+    if (!existing) await repository.insert(asset);
+    const admitted = await repository.get(ownerId, projectId, id);
+    if (!admitted) return { imported: false, reason: "download_failed" };
+    try {
+      await sealUploadedAudio(ownerId, projectId, admitted, store, repository);
+    } catch {
+      return { imported: false, reason: "unsupported_type" };
+    }
+    return { imported: true, mediaId: id };
+  } catch {
+    return { imported: false, reason: "download_failed" };
+  } finally {
+    clearTimeout(timeout);
+    controller.abort();
+    if (response?.body && !response.body.locked) await response.body.cancel().catch(() => undefined);
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 /** Copies a trusted integration's allowlisted URL into quarantine; stills skip the worker. */

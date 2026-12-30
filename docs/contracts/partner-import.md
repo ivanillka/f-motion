@@ -79,7 +79,22 @@ source):
 
 Snake_case is canonical. CamelCase aliases (`externalId`, `mediaUrls`,
 `callToAction`, `visualHint`, `notifyUrl`, `durationSeconds`, `mediaUrl`,
-`atSeconds`) are accepted.
+`atSeconds`, `soundtrackUrl`, `soundtrackBpm`, `soundtrackOffsetMs`,
+`soundtrackLevel`) are accepted.
+
+Optional soundtrack (uploaded bed, not a `media_urls` still):
+
+- `soundtrack_url` / `soundtrackUrl`: HTTPS URL on the same
+  `FENGINE_IMPORT_MEDIA_ORIGINS` allowlist as `media_urls`.
+- `soundtrack_bpm` / `soundtrackBpm`: `60` to `200`, default `120`.
+- `soundtrack_offset_ms` / `soundtrackOffsetMs`: `0` to `600000`, default `0`.
+- `soundtrack_level` / `soundtrackLevel`: `0` to `1`, default `0.8`.
+
+Supported audio types after download: `audio/mpeg`, `audio/wav`, `audio/mp4`,
+`audio/x-m4a`. A bad URL, disallowed origin, unsupported type, or failed download
+does not fail import; the response reports `soundtrack.imported: false` with
+`reason` set to `invalid_url`, `origin_not_allowed`, `unsupported_type`, or
+`download_failed`, and the project is imported without music.
 
 #### Story copy: beats, lines, and caption
 
@@ -109,7 +124,9 @@ Snake_case is canonical. CamelCase aliases (`externalId`, `mediaUrls`,
   - `30` seconds → five scenes
   - `45` seconds → six scenes
 - With beats, scene count equals the beat count, plus a closing CTA scene when
-  `call_to_action` is not already the last beat text.
+  `call_to_action` is not already the last beat text. That closing scene is
+  marked `left_empty` (it renders without a still) when no own still is bound to
+  it by index, so hosts do not need to repeat the CTA as the last beat.
 - Accepted gallery stills can raise the scene count so every allowlisted still
   can bind to its own scene, up to the engine scene ceiling (32 today). Stills
   beyond that ceiling are counted in `media.dropped`.
@@ -124,7 +141,8 @@ Rules:
 - `external_id` is stable and idempotent (retry-safe). The project id is derived
   from the import owner plus this value. Importing the same `external_id` again
   refreshes the storyboard in place. A different `external_id` creates another
-  project.
+  project. `external_id` is the idempotency key per owner, so a project imported
+  in two locales needs two `external_id` values (one per locale).
 - `media_urls` should be HTTPS on `FENGINE_IMPORT_MEDIA_ORIGINS`. When that
   allowlist is unset or empty, every URL is treated as disallowed. Other URLs are
   skipped and reported in the import response. Items may be strings or
@@ -169,6 +187,9 @@ Rules:
     "ready": false,
     "lines": 3,
     "reason": "preparing"
+  },
+  "soundtrack": {
+    "imported": true
   }
 }
 ```
@@ -176,9 +197,14 @@ Rules:
 Hosts **must** prefer `projectUrl` (camelCase) when opening a browser tab.
 `project_url` remains for snake_case clients.
 
-- `architecture` echoes the normalised values that were applied. Unknown enum
-  names fall back to defaults; the response never fails import for a private
-  host name.
+- `architecture` echoes the normalised values that were applied. Unknown
+  `architecture` enum values return `422` with `{ "type": "validation", "message" }`
+  naming the field and allowed values. Absent fields keep defaults. Allowed
+  values: `structure` (`story_arc`, `mystery`, `problem_solution`,
+  `chronological`), `tone` (`cinematic`, `documentary`, `energetic`, `calm`),
+  `pace` (`slow`, `balanced`, `fast`), `goal` (`story`, `explain`, `promote`,
+  `educate`), `audience` (`general`, `social`, `customers`, `internal`), `media`
+  (`stock`, `own`, `mixed`), `delivery` (`reel`, `story`, `youtube`).
 - `media.requested` counts entries in `media_urls` (up to eight). `accepted`
   counts allowlisted HTTPS URLs. `imported` counts reserved stills. `skipped`
   lists each rejected host with `origin_not_allowed` or `invalid_url` (host
@@ -193,6 +219,11 @@ Hosts **must** prefer `projectUrl` (camelCase) when opening a browser tab.
   not enqueue a render or spend a render unit. Poll the import read until
   `voice_status.ready` before rendering. A cut with no Spoken captions is never
   held on this gate.
+  you need playback with voice.
+- `soundtrack` is present only when the request included `soundtrack_url`. It has
+  `imported` (boolean) and, when import was skipped, `reason` (`invalid_url`,
+  `origin_not_allowed`, `unsupported_type`, or `download_failed`). Soundtrack
+  assets are not counted in `media`.
 
 The same `external_id` always returns that draft. A second import does not
 create a second project. `GET /v1/integrations/project-imports?external_id=`
