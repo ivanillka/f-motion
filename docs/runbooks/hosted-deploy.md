@@ -259,6 +259,23 @@ in `deploy/hetzner/.env` on the VPS and never commit real UUIDs. The API
 refuses to start when invite-only mode has a missing, empty, duplicate, or
 malformed list.
 
+### Self-hosted narration (optional)
+
+By default, spoken lines use each owner's FAL key (`FENGINE_VOICE_PROVIDER=fal`
+or unset). To run Kokoro 82M on the VPS instead (no FAL key per owner), free
+disk on the box first (the CPU image and model need about 1 to 2 GB RAM and
+roughly 2 GB disk), then:
+
+```sh
+cd deploy/hetzner
+docker compose --profile voice up -d kokoro
+```
+
+In `deploy/hetzner/.env` set `FENGINE_VOICE_PROVIDER=kokoro` and
+`FENGINE_KOKORO_URL=http://kokoro:8880` (internal Docker network; no public
+port). Recreate the API container so it picks up the vars. A normal
+`docker compose up` without the `voice` profile does not start kokoro.
+
 ### DNS cutover (drop Fly)
 
 1. Point `api.f-motion.com` at the Hetzner VPS (Cloudflare A record, proxied).

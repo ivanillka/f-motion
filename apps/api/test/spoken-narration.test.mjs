@@ -4,7 +4,15 @@ import { createServer } from "node:http";
 import { ProjectService } from "../dist/domain.js";
 import { createTestApp } from "../dist/server.js";
 import { SPOKEN_TAKE_PAD_MS, SPOKEN_VOICE, spokenLineKey, spokenMixKey } from "@f-engine/reel-engine";
-import { ensureSpokenVoiceover, spokenVoiceReasonFromError, spokenVoiceStatus, SpokenVoiceUnavailableError } from "../dist/spoken-narration.js";
+import {
+  createKokoroSynthesizer,
+  ensureSpokenVoiceover,
+  KokoroVoiceError,
+  spokenVoiceReasonFromError,
+  spokenVoiceStatus,
+  SpokenVoiceUnavailableError
+} from "../dist/spoken-narration.js";
+import { narrationSynthesizerForOwner } from "../dist/voice-provider.js";
 import { FalImageError, FalProviderError } from "@f-engine/fal-host";
 import { encodeWav, measureTake, mixSpokenTimeline, synthesizeSpeech, wavPcm } from "../dist/speech-wav.js";
 
@@ -536,8 +544,96 @@ test("voice status names why a read has no voice without failing it", () => {
   assert.equal(spokenVoiceReasonFromError(new FalProviderError("unavailable")), "provider_unavailable");
   assert.equal(spokenVoiceReasonFromError(new FalProviderError("credential")), "credential");
   assert.equal(spokenVoiceReasonFromError(new SpokenVoiceUnavailableError()), "not_connected");
+  assert.equal(spokenVoiceReasonFromError(new KokoroVoiceError("rate_limited")), "rate_limited");
+  assert.equal(spokenVoiceReasonFromError(new KokoroVoiceError("invalid_request")), "invalid_request");
   // Anything else still has to reach the caller as a real error.
   assert.equal(spokenVoiceReasonFromError(new Error("boom")), undefined);
+});
+
+test("createKokoroSynthesizer posts the OpenAI speech shape and returns WAV bytes", async () => {
+  const wav = voiceWav("Hello");
+  let seenUrl;
+  let seenBody;
+  const fetchImpl = async (url, init) => {
+    seenUrl = url;
+    seenBody = JSON.parse(init.body);
+    return new Response(wav, { status: 200, headers: { "content-type": "audio/wav" } });
+  };
+  const synth = createKokoroSynthesizer("http://kokoro:8880/", fetchImpl, 5_000);
+  const bytes = await synth({
+    text: "Hello",
+    endpoint: SPOKEN_VOICE.endpoint,
+    voice: SPOKEN_VOICE.voice,
+    speed: SPOKEN_VOICE.speed
+  });
+  assert.equal(seenUrl, "http://kokoro:8880/v1/audio/speech");
+  assert.deepEqual(seenBody, {
+    model: "kokoro",
+    input: "Hello",
+    voice: "af_heart",
+    speed: 1,
+    response_format: "wav"
+  });
+  assert.deepEqual(bytes, wav);
+});
+
+test("createKokoroSynthesizer maps HTTP and body errors to voice reasons", async () => {
+  const synth429 = createKokoroSynthesizer("http://k", async () => new Response("", { status: 429 }), 5_000);
+  await assert.rejects(
+    () => synth429({ text: "x", endpoint: SPOKEN_VOICE.endpoint, voice: SPOKEN_VOICE.voice, speed: 1 }),
+    (error) => error instanceof KokoroVoiceError && error.reason === "rate_limited"
+  );
+  const synth500 = createKokoroSynthesizer("http://k", async () => new Response("", { status: 500 }), 5_000);
+  await assert.rejects(
+    () => synth500({ text: "x", endpoint: SPOKEN_VOICE.endpoint, voice: SPOKEN_VOICE.voice, speed: 1 }),
+    (error) => error instanceof KokoroVoiceError && error.reason === "provider_unavailable"
+  );
+  const synthBad = createKokoroSynthesizer("http://k", async () => new Response("not wav", { status: 200 }), 5_000);
+  await assert.rejects(
+    () => synthBad({ text: "x", endpoint: SPOKEN_VOICE.endpoint, voice: SPOKEN_VOICE.voice, speed: 1 }),
+    (error) => error instanceof KokoroVoiceError && error.reason === "unsafe_output"
+  );
+  const synthTimeout = createKokoroSynthesizer("http://k", async (_url, init) => {
+    return new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    });
+  }, 20);
+  await assert.rejects(
+    () => synthTimeout({ text: "x", endpoint: SPOKEN_VOICE.endpoint, voice: SPOKEN_VOICE.voice, speed: 1 }),
+    (error) => error instanceof KokoroVoiceError && error.reason === "provider_unavailable"
+  );
+});
+
+test("ensureSpokenVoiceover end to end with kokoro fetch attaches mix without FAL", async () => {
+  const projects = new ProjectService();
+  const audio = memoryAudio();
+  const created = projects.create("owner", { purpose: "Local voice", audience: "Viewers", tone: "Calm" });
+  const replaced = projects.command("owner", {
+    command_id: "board",
+    project_id: created.id,
+    base_revision: created.revision,
+    client_timestamp: "t",
+    kind: "replace_storyboard",
+    payload: { scenes: [scene("s1", "Read the full post.")] }
+  });
+  const fetchImpl = async () => new Response(voiceWav("Read the full post."), { status: 200 });
+  const synthesize = await narrationSynthesizerForOwner({
+    voiceProvider: "kokoro",
+    kokoroUrl: "http://kokoro:8880",
+    fetchImpl
+  }, "owner");
+  const result = await ensureSpokenVoiceover("owner", replaced, audio, async (base, voiceover, spokenAudio, sceneTiming) =>
+    projects.command("owner", {
+      command_id: `vo-${audio.puts()}`,
+      project_id: base.id,
+      base_revision: base.revision,
+      client_timestamp: "t",
+      kind: "update_voiceover",
+      payload: { voiceover, spoken_audio: spokenAudio ?? [], ...(sceneTiming?.length ? { scene_timing: sceneTiming } : {}) }
+    }), synthesize);
+  assert.equal(result.generated, 1);
+  assert.ok(result.project.brief.voiceover?.media_id);
+  assert.equal(result.project.brief.spoken_audio?.filter((item) => item.role === "line").length, 1);
 });
 
 test("a provider hiccup answers 200 with voice_status and a later open attaches the voice", async () => {

@@ -36,6 +36,7 @@ import {
 } from "./civitai-credentials.js";
 import { civitaiPolicyFromEnv, defaultCivitaiPolicy, type CivitaiPolicy } from "./civitai.js";
 import { PostgresCivitaiSettingsService } from "./civitai-settings.js";
+import { voiceProviderFromEnv } from "./voice-provider.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -63,6 +64,7 @@ setFalDiagnosticSink((event) => {
 const accessPolicy = accessPolicyFromEnv(process.env);
 const externalImports = externalImportConfigFromEnv(process.env);
 const renderNotify = renderNotifyConfigFromEnv(process.env);
+const voiceConfig = voiceProviderFromEnv(process.env);
 
 const pool = new pg.Pool({
   connectionString: required("DATABASE_URL"),
@@ -152,7 +154,9 @@ if (engineEnv(process.env) === "selfhost") {
     hostUsage,
     externalImports,
     renderNotify,
-    purgeProject: purge
+    purgeProject: purge,
+    voiceProvider: voiceConfig.provider,
+    kokoroUrl: voiceConfig.kokoroUrl
   }).listen(port);
 } else if (process.env.FENGINE_LOCAL_AUTH === "1") {
   // ponytail: local-only identity inject. Ceiling: single fixed owner. Upgrade: real Supabase JWT.
@@ -180,7 +184,9 @@ if (engineEnv(process.env) === "selfhost") {
     hostUsage,
     externalImports,
     renderNotify,
-    purgeProject: purge
+    purgeProject: purge,
+    voiceProvider: voiceConfig.provider,
+    kokoroUrl: voiceConfig.kokoroUrl
   }).listen(port);
 } else {
   createApp({
@@ -219,6 +225,8 @@ if (engineEnv(process.env) === "selfhost") {
     accessPolicy,
     externalImports,
     renderNotify,
-    purgeProject: purge
+    purgeProject: purge,
+    voiceProvider: voiceConfig.provider,
+    kokoroUrl: voiceConfig.kokoroUrl
   }).listen(port);
 }
