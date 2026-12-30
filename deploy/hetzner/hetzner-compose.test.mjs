@@ -26,6 +26,18 @@ test("Hetzner hosted compose replaces Fly and keeps invite-only 1080p", async ()
   assert.match(compose, /VITE_SITE_AT_ROOT: "1"/);
   assert.doesNotMatch(compose, /fly launch|fly deploy|fly\.toml/);
 
+  assert.match(compose, /kokoro:/);
+  assert.match(compose, /profiles:\s*\n\s*- voice/);
+  assert.match(compose, /ghcr\.io\/remsky\/kokoro-fastapi-cpu:v[0-9]+\.[0-9]+\.[0-9]+/);
+  assert.doesNotMatch(compose, /kokoro-fastapi-cpu:latest/);
+  const kokoroBlock = compose.match(/  kokoro:\n([\s\S]*?)\n\n  worker:/)?.[1] ?? "";
+  assert.ok(kokoroBlock.length > 0, "kokoro service block");
+  assert.doesNotMatch(kokoroBlock, /^\s*ports:/m);
+  assert.match(compose, /FENGINE_VOICE_PROVIDER: \$\{FENGINE_VOICE_PROVIDER:-fal\}/);
+  assert.match(compose, /FENGINE_KOKORO_URL: \$\{FENGINE_KOKORO_URL:-\}/);
+  assert.match(envExample, /FENGINE_VOICE_PROVIDER/);
+  assert.match(envExample, /FENGINE_KOKORO_URL/);
+
   assert.match(envExample, /FENGINE_ENV=hosted/);
   assert.match(envExample, /FENGINE_ACCESS_MODE=invite_only/);
   assert.match(envExample, /RENDER_WIDTH=1080/);

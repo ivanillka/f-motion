@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildStoryboardDraft, checkProject, conceptsFor, cuesForScene, outputFrames, sceneUsesStock, spokenMixKey, spokenNarrationReady, spokenWordsForCues } from "@f-engine/reel-engine";
-import { speakKokoroLine, FalImageError, FalProviderError } from "@f-engine/fal-host";
+import { FalImageError, FalProviderError } from "@f-engine/fal-host";
 import type { CommandEnvelope, ProjectSnapshot, Voiceover } from "@f-engine/contracts";
 import type { SpokenSceneTiming } from "@f-engine/reel-engine";
 import { isMediaGlanceHints, isVideoArchitecture, type MediaGlanceHints, type VideoArchitecture } from "@f-engine/contracts";
@@ -64,7 +64,6 @@ import {
 import type { AccessPolicy } from "./access-policy.js";
 import {
   falCredentialHttpError,
-  FalCredentialMissingError,
   type FalCredentialService
 } from "./fal-credentials.js";
 import {
@@ -141,6 +140,7 @@ import {
   type SpokenVoiceReason,
   type SpokenVoiceStatus
 } from "./spoken-narration.js";
+import { narrationSynthesizerForOwner, type VoiceProvider } from "./voice-provider.js";
 
 export interface MediaDependencies {
   repository: PostgresMediaRepository;
@@ -188,6 +188,9 @@ interface AppBaseOptions {
   speechTimeoutMs?: number;
   /** How long a read waits for the voice before it answers with voice_status. */
   narrationWaitMs?: number;
+  /** fal (default) uses owner FAL BYOK; kokoro uses FENGINE_KOKORO_URL with no FAL key. */
+  voiceProvider?: VoiceProvider;
+  kokoroUrl?: string;
 }
 
 export interface AppOptions extends AppBaseOptions {
@@ -554,15 +557,13 @@ function buildApp(options: AppBaseOptions, identify: Identify) {
   }
 
   async function narrationSynthesizer(ownerId: string): Promise<SpokenSynthesizer | undefined> {
-    if (options.spokenSynthesizer) return options.spokenSynthesizer;
-    if (!options.falCredentials) return undefined;
-    try {
-      const credential = await options.falCredentials.decryptForOwner(ownerId);
-      return (request) => speakKokoroLine(credential.apiKey, request.text, fetch, options.speechTimeoutMs);
-    } catch (error) {
-      if (error instanceof FalCredentialMissingError) return undefined;
-      throw error;
-    }
+    return narrationSynthesizerForOwner({
+      spokenSynthesizer: options.spokenSynthesizer,
+      voiceProvider: options.voiceProvider,
+      kokoroUrl: options.kokoroUrl,
+      falCredentials: options.falCredentials,
+      speechTimeoutMs: options.speechTimeoutMs
+    }, ownerId);
   }
 
   /** Reads wait this long for the voice, then hand the rest to the next read. */

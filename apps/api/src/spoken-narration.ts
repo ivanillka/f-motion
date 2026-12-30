@@ -78,6 +78,7 @@ export function spokenVoiceReasonFromError(error: unknown): SpokenVoiceReason | 
     return error.code === "unavailable" ? "provider_unavailable" : "credential";
   }
   if (error instanceof SpokenVoiceUnavailableError) return "not_connected";
+  if (error instanceof KokoroVoiceError) return error.reason;
   return undefined;
 }
 
@@ -89,6 +90,75 @@ export interface SpokenAudioStore {
 }
 
 const MAX_WAV_BYTES = 8_000_000;
+
+export class KokoroVoiceError extends Error {
+  readonly reason: SpokenVoiceReason;
+
+  constructor(reason: SpokenVoiceReason) {
+    super("kokoro voice failed");
+    this.name = "KokoroVoiceError";
+    this.reason = reason;
+  }
+}
+
+function isWavHeader(bytes: Uint8Array): boolean {
+  return bytes.length >= 12
+    && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+    && bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45;
+}
+
+function kokoroReasonForStatus(status: number): SpokenVoiceReason {
+  if (status === 429) return "rate_limited";
+  if (status === 400 || status === 422) return "invalid_request";
+  if (status >= 500) return "provider_unavailable";
+  return "provider_unavailable";
+}
+
+/** Self-hosted Kokoro 82M (OpenAI-compatible /v1/audio/speech). No FAL credential. */
+export function createKokoroSynthesizer(
+  baseUrl: string,
+  requestImpl: typeof fetch,
+  timeoutMs: number
+): SpokenSynthesizer {
+  const root = baseUrl.replace(/\/+$/u, "");
+  const url = `${root}/v1/audio/speech`;
+  return async (request) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      let response: Response;
+      try {
+        response = await requestImpl(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            model: "kokoro",
+            input: request.text,
+            voice: SPOKEN_VOICE.voice,
+            speed: SPOKEN_VOICE.speed,
+            response_format: "wav"
+          }),
+          signal: controller.signal
+        });
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          throw new KokoroVoiceError("provider_unavailable");
+        }
+        throw new KokoroVoiceError("provider_unavailable");
+      }
+      if (!response.ok) {
+        throw new KokoroVoiceError(kokoroReasonForStatus(response.status));
+      }
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_WAV_BYTES || !isWavHeader(bytes)) {
+        throw new KokoroVoiceError("unsafe_output");
+      }
+      return bytes;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
 
 /** Object storage plus a ready media row. Preview and export already play that row. */
 export function spokenAudioFromMedia(

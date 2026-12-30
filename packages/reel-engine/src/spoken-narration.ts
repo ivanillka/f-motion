@@ -5,7 +5,9 @@ type SpokenScene = Pick<Scene, "caption" | "duration_ms" | "overlay_look">;
 /**
  * The only spoken voice. First line and later lines share this engine,
  * voice, and speed. The line key includes it, so a different engine cannot
- * reuse the take.
+ * reuse the take. Self-hosted Kokoro must keep this endpoint identity (same
+ * model and voice); another local model or voice needs a new endpoint id so
+ * takes are not reused across engines.
  */
 export const SPOKEN_VOICE = {
   endpoint: "fal-ai/kokoro/american-english",

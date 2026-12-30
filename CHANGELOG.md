@@ -12,6 +12,7 @@ studio under **Settings → What’s new**. Product version lives in root
 
 ### Integrations
 
+- Hosted deploy can speak Spoken lines with self-hosted Kokoro 82M (`FENGINE_VOICE_PROVIDER=kokoro`, optional `docker compose --profile voice` kokoro service) so narrated projects need no owner FAL key; unset provider keeps FAL Kokoro BYOK. Ship together with Pages, the API, and the VPS in one release.
 - Partner import rejects unknown `architecture` enum values with HTTP `422` and a validation message that names the field and allowed values; absent fields still use defaults. Ship together with Pages, the API, and the VPS in one release.
 - Partner import accepts an optional `soundtrack_url` on the media allowlist, seals the audio to the project soundtrack, and reports `soundtrack.imported` or a skip reason without failing the import. Ship together with Pages, the API, and the VPS in one release.
 - Partner imports with beats plus a distinct `call_to_action` mark the closing CTA scene `left_empty` when no own still binds to it, so `/check` stays clean and render enqueue accepts the storyboard without repeating the CTA as the last beat. Ship together with Pages, the API, and the VPS in one release.
