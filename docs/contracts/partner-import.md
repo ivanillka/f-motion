@@ -124,7 +124,9 @@ does not fail import; the response reports `soundtrack.imported: false` with
   - `30` seconds → five scenes
   - `45` seconds → six scenes
 - With beats, scene count equals the beat count, plus a closing CTA scene when
-  `call_to_action` is not already the last beat text.
+  `call_to_action` is not already the last beat text. That closing scene is
+  marked `left_empty` (it renders without a still) when no own still is bound to
+  it by index, so hosts do not need to repeat the CTA as the last beat.
 - Accepted gallery stills can raise the scene count so every allowlisted still
   can bind to its own scene, up to the engine scene ceiling (32 today). Stills
   beyond that ceiling are counted in `media.dropped`.

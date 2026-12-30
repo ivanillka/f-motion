@@ -210,6 +210,7 @@ test("trusted import replies with media report, architecture, and voice status",
     async exists() { return false; }
   };
   const server = createServer(createTestApp({
+    ownerId,
     projects,
     media: { repository, store },
     externalImports: {
@@ -270,6 +271,37 @@ test("trusted import replies with media report, architecture, and voice status",
     assert.equal(beatProject.scenes[1].caption, "Middle beat with detail.");
     assert.equal(beatProject.scenes[2].caption, "Final beat before the end.");
     assert.equal(beatProject.scenes[3].caption, "See Beat scenes.");
+    assert.equal(beatProject.scenes[3].left_empty, true);
+    assert.equal(beatProject.scenes[3].media_id, undefined);
+
+    const beatStills = await fetch(`${origin}/api/integrations/project-imports`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        external_id: "queue:beat-stills-cta",
+        title: "Beat stills",
+        beats: [
+          { text: "Opening line for the reel.", media_url: "https://media.example.com/galleries/one.jpg" },
+          { text: "Middle beat with detail.", media_url: "https://media.example.com/galleries/two.jpg" },
+          { text: "Final beat before the end.", media_url: "https://media.example.com/galleries/three.jpg" }
+        ],
+        call_to_action: "See Beat stills."
+      })
+    });
+    assert.equal(beatStills.status, 201);
+    const stillBody = await beatStills.json();
+    const stillProject = projects.get(ownerId, stillBody.project_id);
+    assert.equal(stillProject.scenes.length, 4);
+    assert.equal(stillProject.scenes[3].left_empty, true);
+    assert.equal(stillProject.scenes[3].media_id, undefined);
+    assert.equal(stillProject.scenes.filter((scene) => scene.media_id).length, 3);
+    const check = await fetch(`${origin}/api/projects/${stillProject.id}/check`);
+    assert.equal(check.status, 200);
+    const checkBody = await check.json();
+    assert.equal(
+      checkBody.errors.some((entry) => entry.code === "media_missing"),
+      false
+    );
 
     const read = await fetch(
       `${origin}/api/integrations/project-imports?external_id=${encodeURIComponent("queue:media-mix")}`,

@@ -658,6 +658,21 @@ test("explicit import beats drive scenes, timing, still count, and leave caption
   assert.equal(three[1].caption, "Second authored beat.");
   assert.equal(three[2].caption, "Third authored beat.");
   assert.equal(three[3].caption, "See Beat title.");
+  assert.equal(three[3].left_empty, true);
+  assert.equal(three[3].media_id, undefined);
+  assert.equal(three[0].left_empty, undefined);
+  id = 0;
+  const covered = buildStoryboardDraft("Beat title", () => `cover-${++id}`, architecture, {
+    beats: [
+      { text: "First authored beat." },
+      { text: "Second authored beat." },
+      { text: "Third authored beat." }
+    ],
+    callToAction: "Open the gallery.",
+    ownMediaCount: 4
+  });
+  assert.equal(covered.length, 4);
+  assert.equal(covered[3].left_empty, undefined);
   id = 0;
   const timed = buildStoryboardDraft("Timed beats", () => `time-${++id}`, architecture, {
     beats: [
@@ -685,6 +700,7 @@ test("explicit import beats drive scenes, timing, still count, and leave caption
   });
   assert.equal(captionPath.length, 4);
   assert.equal(captionPath[0].caption, "A quiet portrait story unfolds.");
+  assert.equal(captionPath.at(-1).left_empty, true);
 });
 test("a checklist is one shot per line, not equal slides", () => {
   let id = 0;
@@ -708,6 +724,7 @@ test("a checklist is one shot per line, not equal slides", () => {
   assert.equal(asked.length, 3);
   assert.equal(asked.at(-1).caption, "What would you add?");
   assert.equal(asked.at(-1).overlay_place, "center");
+  assert.equal(asked.at(-1).left_empty, true);
 });
 test("select_concept leaves the closing question off until the brief has one", () => {
   const result = applyCommand({ ...snapshot, scenes: [] }, {
@@ -998,6 +1015,19 @@ const fillScene = (id, order, overrides = {}) => ({
   order,
   caption: "",
   ...overrides
+});
+
+test("fillEmptyScenes strips left_empty when it attaches media", () => {
+  const project = {
+    scenes: [
+      fillScene("empty-cta", 0, { left_empty: true, caption: "Shop the look." }),
+      fillScene("s2", 1)
+    ]
+  };
+  const result = fillEmptyScenes(project, { own: [{ media_id: "m1" }, { media_id: "m2" }] });
+  assert.equal(result.scenes[0].media_id, "m1");
+  assert.equal("left_empty" in result.scenes[0], false);
+  assert.equal(result.scenes[0].caption, "Shop the look.");
 });
 
 test("fillEmptyScenes only touches scenes without media and keeps owner captions", () => {
